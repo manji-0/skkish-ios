@@ -167,7 +167,10 @@ final class KeyPadView: UIView {
         for (index, view) in keyViews.enumerated() where view.isPressed != (index == selection?.key) {
             view.isPressed.toggle()
         }
-        guard let selection, keyViews[selection.key].key.role == .character || selection.isFlick else {
+        // 「小゛゜」は文字を入れるキーではないので、色の変化だけで示す。
+        guard let selection, selection.option.command != .input(.transformKana),
+              keyViews[selection.key].key.role == .character || selection.isFlick
+        else {
             bubble.isHidden = true
             return
         }

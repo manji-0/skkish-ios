@@ -7,6 +7,8 @@ final class KeyView: UIView {
     private let face = UIView()
     private let label = UILabel()
     private let hints: [FlickDirection: UILabel]
+    /// 「小゛゜」キーで「小」の左右に置く濁点と半濁点。全角の字のまま並べると、余白で字が偏る。
+    private let marks: [UILabel]
 
     var title: String { didSet { label.text = title } }
     var isPressed = false { didSet { updateColors() } }
@@ -31,6 +33,15 @@ final class KeyView: UIView {
             hint.textAlignment = .center
             return hint
         } : [:]
+        let isTransform = key.tap.command == .input(.transformKana)
+        marks = isTransform ? ["゛", "゜"].map { text in
+            let mark = UILabel()
+            mark.text = text
+            mark.font = .systemFont(ofSize: 20)
+            mark.sizeToFit()
+            return mark
+        } : []
+        if isTransform { title = "小" }
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         face.layer.cornerRadius = 6
@@ -45,6 +56,7 @@ final class KeyView: UIView {
         addSubview(face)
         face.addSubview(label)
         hints.values.forEach(face.addSubview)
+        marks.forEach(face.addSubview)
         updateColors()
 
         isAccessibilityElement = true
@@ -69,6 +81,16 @@ final class KeyView: UIView {
             case .down: CGPoint(x: face.bounds.midX, y: face.bounds.maxY - 8)
             }
             hint.frame = CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height)
+        }
+        layoutMarks()
+    }
+
+    /// 字の余白ではなく、見えている点の中心を「小」から等しく離す。
+    private func layoutMarks() {
+        for (mark, dx) in zip(marks, [-18.0, 18.0]) {
+            guard let text = mark.attributedText else { continue }
+            let ink = CTLineGetBoundsWithOptions(CTLineCreateWithAttributedString(text), .useGlyphPathBounds)
+            mark.frame.origin = CGPoint(x: face.bounds.midX + dx - ink.midX, y: label.frame.midY - mark.bounds.midY)
         }
     }
 
