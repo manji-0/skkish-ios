@@ -123,11 +123,14 @@ public final class SKKConverter: KanaKanjiConverting {
 
     /// 辞書をまだ用意していなければ`nil`。その間もかな・カタカナへの変換はできる。
     public var dictionary: SKKDictionary?
+    /// SKK辞書にない専門用語。候補はSKK辞書より後に出す。
+    private let terms: SKKDictionary?
     private var userDictionary: SKKUserDictionary
     private var origins: [Origin?] = []
 
-    public init(dictionary: SKKDictionary?, userDictionary: SKKUserDictionary) {
+    public init(dictionary: SKKDictionary?, terms: SKKDictionary? = nil, userDictionary: SKKUserDictionary) {
         self.dictionary = dictionary
+        self.terms = terms
         self.userDictionary = userDictionary
     }
 
@@ -144,7 +147,7 @@ public final class SKKConverter: KanaKanjiConverting {
             origins.append(origin)
         }
         func look(up key: String, in section: SKKDictionary.Section, transform: (String) -> String?) {
-            let entries = dictionary?.candidates(for: key, in: section) ?? []
+            let entries = entries(for: key, in: section)
             let learned = userDictionary.words(for: key, in: section)
             let recent = learned.map { word in entries.first { $0.word == word } ?? SKKCandidate(word: word) }
             for entry in recent + entries {
@@ -200,10 +203,14 @@ public final class SKKConverter: KanaKanjiConverting {
 
     public func saveLearning() throws { try userDictionary.save() }
 
-    /// 個人辞書のうち、SKK辞書にない語。読みの順に並べる。
+    private func entries(for key: String, in section: SKKDictionary.Section) -> [SKKCandidate] {
+        [dictionary, terms].compactMap { $0?.candidates(for: key, in: section) }.flatMap { $0 }
+    }
+
+    /// 個人辞書のうち、SKK辞書と用語の辞書にない語。読みの順に並べる。
     public var registeredWords: [RegisteredWord] {
         userDictionary.all.filter { word in
-            !(dictionary?.candidates(for: word.key, in: word.section) ?? []).contains { $0.word == word.word }
+            !entries(for: word.key, in: word.section).contains { $0.word == word.word }
         }.sorted { ($0.key, $0.word) < ($1.key, $1.word) }
     }
 

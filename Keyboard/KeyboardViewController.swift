@@ -99,18 +99,32 @@ final class KeyboardViewController: UIInputViewController {
         switch settings.mode {
         case .skk:
             converter = SKKConverter(
-                dictionary: nil, userDictionary: SKKUserDictionary(url: directory.appending(path: "user-dictionary.json"))
+                dictionary: nil, terms: Self.loadTerms(),
+                userDictionary: SKKUserDictionary(url: directory.appending(path: "user-dictionary.json"))
             )
             dictionaryDate = nil
         case .standard:
             do {
-                converter = try AzooKeyConverter(memoryDirectory: directory.appending(path: "ConversionMemory"))
+                converter = try MozcConverter(profileDirectory: directory.appending(path: "Mozc"))
             } catch {
-                fatalError("学習データのディレクトリを作成できません: \(error)")
+                fatalError("Mozcを始められません: \(error)")
             }
         }
         self.converter = converter
         engine = InputEngine(mode: settings.mode, converter: converter)
+    }
+
+    /// 数学・情報・ビジネスなどの用語。Scripts/build-terms.pyで作り、拡張に同梱する。
+    private static func loadTerms() -> SKKDictionary? {
+        do {
+            guard let url = Bundle.main.url(forResource: "terms", withExtension: "compiled") else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+            return try SKKDictionary(contentsOf: url)
+        } catch {
+            logger.error("用語の辞書を読めません: \(error)")
+            return nil
+        }
     }
 
     /// アプリが入れた辞書と、ほかのアプリで登録した単語を取り込む。

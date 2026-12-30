@@ -131,6 +131,14 @@ final class KeyboardUITests: XCTestCase {
         expectText("かなば漢変わ　地下")
         tap("⌫", "⌫")
 
+        // SKK-JISYO.Lにはなく、同梱した用語の辞書だけにある語。
+        slideFromSpace(to: "や")
+        tap("さ", "小゛゜")
+        XCTAssertTrue(candidate("や座").waitForExistence(timeout: 10))
+        candidate("や座").tap()
+        expectText("かなば漢変わ　や座")
+        tap("⌫", "⌫")
+
         // 変換中に数字モードへ移ると、読みはかなのまま確定し、数字は常にそのまま入る。
         slideFromSpace(to: "か")
         tap("123", "5", "#", "空白")

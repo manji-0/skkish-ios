@@ -27,7 +27,8 @@ iPhone / iPad用のキーボードです。日本語・英字・数字の3つの
 - 滑らせた指を空白キーに戻して離すと、何も入力しません。ただし通常フリックで隣のキーから戻すと、そのキーのフリックになります。
 
 設定で「入力した文字すべて」を変換の対象にすると、変換開始の操作なしで変換します。
-この設定では、SKK辞書ではなく[AzooKeyKanaKanjiConverter](https://github.com/azooKey/AzooKeyKanaKanjiConverter)を使い、空白キーで変換します。
+この設定では、SKK辞書ではなく[Mozc](https://github.com/google/mozc)を使い、空白キーで変換します。
+「三十分」のような2字以上の漢数字より、「30分」のような半角の算用数字を先に出します。
 
 ## 英字モードと数字モード
 
@@ -46,12 +47,20 @@ SKK-JISYO.LはGPLで配布されているため、アプリには同梱してい
 - 送りあり・送りなし、注釈、数値変換（`#0` `#1` `#2` `#3` `#5` `#8` `#9`）、`concat`式に対応しています。
 - 数値の再変換（`#4`）と、`concat`以外のLisp式を含む候補は表示しません。
 
+## 専門用語
+
+数学・情報・ビジネスを中心に、理工・医学・法律も含む用語を同梱しています。SKKモードでも通常変換でも、元の辞書の候補より後に出ます。
+JMdictの分野の印と、ウィキペディアの分野カテゴリから選びました。抜き出した一覧（`Keyboard/terms.compiled`、`Mozc/terms.txt`）はCC BY-SA 4.0に従います。
+作り直すには、`Scripts/build-terms.py`の冒頭にあるファイルを用意して実行し、続けて`Scripts/build-mozc.sh`を実行します。
+
 ## 構成
 
 | 場所 | 役割 |
 | --- | --- |
 | `Packages/SkkishKit/Sources/SkkishCore` | 入力の状態機械、配列の定義、SKK辞書。UIKitに依存しない |
-| `Packages/SkkishKit/Sources/SkkishConversion` | AzooKeyKanaKanjiConverterとの接続 |
+| `Packages/SkkishKit/Sources/SkkishConversion` | Mozcとの接続 |
+| `Packages/SkkishKit/Binaries`、`Packages/SkkishKit/Sources/SkkishConversion/Resources` | ビルド済みのMozcと、その辞書 |
+| `Mozc` | MozcをSwiftから呼ぶためのC関数 |
 | `Keyboard` | キーボード拡張 |
 | `App` | 設定と辞書の取得をするアプリ |
 
@@ -59,6 +68,13 @@ SKK-JISYO.LはGPLで配布されているため、アプリには同梱してい
 
 Xcode 27で`Skkish.xcodeproj`を開きます。
 実機で動かすには、`Config/Skkish.xcconfig`の`DEVELOPMENT_TEAM`と`BUNDLE_ID_PREFIX`を自分のものに変えます。
+
+Mozcはビルド済みのものをコミットしてあります。版を変えるか`Mozc`の中を直したときは、[Bazelisk](https://github.com/bazelbuild/bazelisk)を用意して作り直します。
+Apple Siliconのシミュレータにだけ対応します。
+
+```sh
+Scripts/build-mozc.sh /path/to/work
+```
 
 ## テスト
 

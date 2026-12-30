@@ -178,6 +178,20 @@ private func makeDictionary() throws -> SKKDictionary {
         #expect(try files.contains { try Data(contentsOf: $0) == Data("broken".utf8) })
     }
 
+    @Test func termsFollowTheMainDictionary() throws {
+        let terms = try SKKDictionary(compiled: Data("!skkish-dictionary-1\nnかんじ /漢字/環指/\nnとつほう /凸包/\n".utf8))
+        let converter = SKKConverter(
+            dictionary: try makeDictionary(), terms: terms, userDictionary: SKKUserDictionary(url: userURL)
+        )
+        let candidates = converter.candidates(for: Reading(stem: "かんじ"))
+        #expect(candidates.map(\.text).prefix(4) == ["漢字", "幹事", "感じ", "環指"])
+        // 用語を確定しても、登録した単語とはみなさない。
+        converter.didCommit(try #require(candidates.first { $0.text == "環指" }))
+        #expect(converter.candidates(for: Reading(stem: "かんじ")).first?.text == "環指")
+        #expect(converter.registeredWords.isEmpty)
+        #expect(converter.candidates(for: Reading(stem: "とつほう")).first?.text == "凸包")
+    }
+
     @Test func worksWithoutADictionary() {
         let converter = SKKConverter(dictionary: nil, userDictionary: SKKUserDictionary(url: userURL))
         #expect(converter.candidates(for: Reading(stem: "ほん")).map(\.text) == ["ほん", "ホン"])

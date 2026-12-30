@@ -8,19 +8,18 @@ let package = Package(
         .library(name: "SkkishCore", targets: ["SkkishCore"]),
         .library(name: "SkkishConversion", targets: ["SkkishConversion"]),
     ],
-    dependencies: [
-        // 1.0 までマイナー更新でも破壊的変更があり得るため固定する。
-        .package(url: "https://github.com/azooKey/AzooKeyKanaKanjiConverter", exact: "0.11.2"),
-    ],
     targets: [
         .target(name: "SkkishCore"),
         .target(
-            name: "SkkishConversion",
-            dependencies: [
-                "SkkishCore",
-                .product(name: "KanaKanjiConverterModuleWithDefaultDictionary", package: "AzooKeyKanaKanjiConverter"),
+            name: "SkkishConversion", dependencies: ["SkkishCore", "MozcEngine"],
+            resources: [.copy("Resources/mozc.data")],
+            linkerSettings: [
+                .linkedFramework("Foundation"), .linkedFramework("Security"),
+                .linkedFramework("IOKit", .when(platforms: [.macOS])), .linkedFramework("AppKit", .when(platforms: [.macOS])),
             ]
         ),
+        // Scripts/build-mozc.shで作る。
+        .binaryTarget(name: "MozcEngine", path: "Binaries/MozcEngine.xcframework"),
         .testTarget(name: "SkkishCoreTests", dependencies: ["SkkishCore"]),
         .testTarget(name: "SkkishConversionTests", dependencies: ["SkkishConversion"]),
     ]

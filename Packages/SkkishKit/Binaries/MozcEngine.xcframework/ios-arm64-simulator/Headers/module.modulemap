@@ -1,0 +1,5 @@
+module MozcEngine {
+    header "mozc_engine.h"
+    link "c++"
+    export *
+}

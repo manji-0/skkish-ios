@@ -2,9 +2,10 @@ import SwiftUI
 
 struct LicensesView: View {
     private let documents: [(title: String, resource: String)] = [
-        ("AzooKeyKanaKanjiConverter", "AzooKeyKanaKanjiConverter-LICENSE"),
-        ("Jinja", "Jinja-LICENSE"),
-        ("azooKey_dictionary_storage / swift-algorithms / swift-collections / swift-numerics / swift-tokenizers", "Apache-2.0-LICENSE"),
+        ("Mozc", "Mozc-LICENSE"),
+        ("Mozcの辞書", "Mozc-dictionary-LICENSE"),
+        ("Protocol Buffers", "Protobuf-LICENSE"),
+        ("Abseil", "Apache-2.0-LICENSE"),
     ]
 
     var body: some View {
@@ -18,6 +19,13 @@ struct LicensesView: View {
                 Text("Copyright (C) 1988-1995, 1997, 1999-2014 Masahiko Sato, SKK Development Team ほか。GNU General Public License バージョン2以降で配布されています。このアプリには含まれず、利用者が配布元から取得します。")
                 Link("配布元", destination: URL(string: "https://github.com/skk-dev/dict")!)
                 Link("GNU GPL バージョン2", destination: URL(string: "https://www.gnu.org/licenses/old-licenses/gpl-2.0.html")!)
+            }
+            Section("専門用語") {
+                Text("数学・情報・ビジネスなどの用語は、JMdict（Electronic Dictionary Research and Development Group）、日本語版ウィキペディア、mozcdic-ut-jawikiから抜き出して加工したものです。抜き出した用語の一覧は、クリエイティブ・コモンズ 表示-継承 4.0 国際で利用できます。")
+                Link("JMdict", destination: URL(string: "https://www.edrdg.org/jmdict/j_jmdict.html")!)
+                Link("ウィキペディア", destination: URL(string: "https://ja.wikipedia.org/")!)
+                Link("mozcdic-ut-jawiki", destination: URL(string: "https://github.com/utuhiro78/mozcdic-ut-jawiki")!)
+                Link("CC BY-SA 4.0", destination: URL(string: "https://creativecommons.org/licenses/by-sa/4.0/deed.ja")!)
             }
             ForEach(documents, id: \.resource) { document in
                 Section(document.title) {
