@@ -9,7 +9,7 @@ import Testing
     private static let frames = (0..<20).map {
         CGRect(x: CGFloat($0 % 5) * size.width, y: CGFloat($0 / 5) * size.height, width: size.width, height: size.height)
     }
-    private static let space = 9, a = 1, ka = 2, na = 7, ha = 8
+    private static let space = 9, a = 1, ka = 2, sa = 3, ta = 6, na = 7, ha = 8, ra = 13, wa = 17
 
     private static func center(_ key: Int) -> CGPoint { CGPoint(x: frames[key].midX, y: frames[key].midY) }
 
@@ -67,6 +67,44 @@ import Testing
         finger.pause(0.3)
         finger.move(by: CGVector(dx: 1, dy: 1), speed: 100)
         #expect(finger.gesture.target == .init(key: Self.ka, direction: direction))
+    }
+
+    /// 目的のキーで止まらずに払っても、払った先のキーではなくフリックになる。
+    @Test(arguments: [
+        (ha, CGVector(dx: 0, dy: 54), FlickDirection.down), (na, CGVector(dx: 0, dy: 54), .down),
+        (ka, CGVector(dx: 0, dy: 60), .down), (sa, CGVector(dx: 0, dy: 60), .down), (ra, CGVector(dx: 0, dy: 50), .down),
+        (na, CGVector(dx: 0, dy: -54), .up), (ha, CGVector(dx: 10, dy: 50), .down), (ka, CGVector(dx: 70, dy: 5), .right),
+    ])
+    func flickingWithoutPausing(key: Int, offset: CGVector, direction: FlickDirection) {
+        var finger = Finger()
+        finger.move(to: Self.center(key), speed: 900)
+        finger.move(by: offset, speed: 900)
+        #expect(finger.gesture.target == .init(key: key, direction: direction))
+    }
+
+    /// 親指の弧に沿って滑らせても、曲がり角とはみなさない。
+    @Test(arguments: [a, ka, na, ta, ra, wa], [20.0, -20.0])
+    func curvedSlidesTypeTheKeyUnderTheFinger(key: Int, bulge: Double) {
+        var finger = Finger()
+        let start = finger.point, end = Self.center(key)
+        let length = hypot(end.x - start.x, end.y - start.y)
+        let normal = CGVector(dx: -(end.y - start.y) / length, dy: (end.x - start.x) / length)
+        for step in 1...12 {
+            let ratio = Double(step) / 12
+            let height = 4 * bulge * ratio * (1 - ratio)
+            finger.move(to: CGPoint(
+                x: start.x + (end.x - start.x) * ratio + normal.dx * height,
+                y: start.y + (end.y - start.y) * ratio + normal.dy * height
+            ), speed: 900)
+        }
+        #expect(finger.gesture.target == .init(key: key, direction: nil))
+    }
+
+    @Test func flickingOutOfTheKeyboardStillCounts() {
+        var finger = Finger()
+        finger.move(to: Self.center(Self.wa), speed: 900)
+        finger.move(by: CGVector(dx: 0, dy: 60), speed: 900)
+        #expect(finger.gesture.target == .init(key: Self.wa, direction: .down))
     }
 
     @Test func pausingOnTheWayDoesNotFixTheTarget() {
