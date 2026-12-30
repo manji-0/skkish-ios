@@ -11,11 +11,13 @@ import Testing
     }
     private static let space = 9, a = 1, ka = 2, sa = 3, ta = 6, na = 7, ha = 8, ra = 13, wa = 17
 
+    private static let characters: Set = [1, 2, 3, 6, 7, 8, 11, 12, 13, 17]
+
     private static func center(_ key: Int) -> CGPoint { CGPoint(x: frames[key].midX, y: frames[key].midY) }
 
     /// 60Hzで通知される指の動き。
     private struct Finger {
-        var gesture = SlideGesture(frames: frames, origin: space, at: center(space), time: 0)
+        var gesture = SlideGesture(frames: frames, origin: space, targets: characters, at: center(space), time: 0)
         var point = center(space)
         var time = 0.0
 
@@ -107,6 +109,30 @@ import Testing
         #expect(finger.gesture.target == .init(key: Self.wa, direction: .down))
     }
 
+    /// 目的のキーで一瞬だけ緩めて、滑らせてきた向きのまま払う。止まったとみなす時間には届かない。
+    @Test(arguments: [
+        (ta, CGVector(dx: -36, dy: 0)), (na, CGVector(dx: -60, dy: 0)), (ha, CGVector(dx: -60, dy: 0)),
+        (ka, CGVector(dx: -60, dy: 0)),
+    ])
+    func slowingDownBrieflyStartsAFlickInTheSameDirection(key: Int, offset: CGVector) {
+        var finger = Finger()
+        finger.move(to: Self.center(key), speed: 1200)
+        finger.move(by: CGVector(dx: -4, dy: 0), speed: 120)
+        finger.move(by: offset, speed: 900)
+        #expect(finger.gesture.target == .init(key: key, direction: .left))
+    }
+
+    /// 手前で減速してから、ゆっくり目的のキーまで寄せるのはフリックではない。
+    @Test func creepingToTheTargetIsNotAFlick() {
+        var finger = Finger()
+        finger.move(to: CGPoint(x: Self.center(Self.na).x - 20, y: Self.center(Self.na).y), speed: 1200)
+        finger.move(to: Self.center(Self.ta), speed: 220)
+        #expect(finger.gesture.target == .init(key: Self.ta, direction: nil))
+        // 寄せた所から払えば、そこからのフリックになる。
+        finger.move(by: CGVector(dx: -36, dy: 0), speed: 900)
+        #expect(finger.gesture.target == .init(key: Self.ta, direction: .left))
+    }
+
     @Test func pausingOnTheWayDoesNotFixTheTarget() {
         var finger = Finger()
         finger.move(to: Self.center(Self.ha), speed: 900)
@@ -121,7 +147,7 @@ import Testing
         let frames = (0..<40).map { CGRect(x: Double($0 % 10) * 39, y: Double($0 / 10) * height, width: 39, height: height) }
         func center(_ key: Int) -> CGPoint { CGPoint(x: frames[key].midX, y: frames[key].midY) }
         for (rest, target) in [(13, 12), (13, 3), (13, 14)] {
-            var gesture = SlideGesture(frames: frames, origin: 34, allowsFlick: false, at: center(34), time: 0)
+            var gesture = SlideGesture(frames: frames, origin: 34, targets: Set(0..<30), allowsFlick: false, at: center(34), time: 0)
             gesture.move(to: center(rest), time: 0.1)
             gesture.move(to: center(rest), time: 0.4)
             gesture.move(to: center(target), time: 0.45)

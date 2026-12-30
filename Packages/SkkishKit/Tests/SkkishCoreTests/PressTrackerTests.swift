@@ -53,6 +53,22 @@ import Testing
         #expect(tracker.ended(1) == [])
     }
 
+    /// 空白キーから滑らせる向きと同じ向きに、止まらずに払う。払った先は文字のキーではない。
+    @Test(arguments: [("た", "ち"), ("あ", "い"), ("ま", "み"), ("わ", "を")])
+    mutating func flickingOntoAFunctionKeyFlicksTheLastCharacter(key: String, expected: String) {
+        let points = [center("空白"), center(key), CGPoint(x: center(key).x - 90, y: center(key).y)]
+        _ = tracker.began(1, at: points[0], time: 0)
+        var time = 0.0
+        for (from, to) in zip(points, points.dropFirst()) {
+            for step in 1...10 {
+                let ratio = CGFloat(step) / 10
+                time += 1 / 120
+                tracker.moved(1, to: CGPoint(x: from.x + (to.x - from.x) * ratio, y: from.y + (to.y - from.y) * ratio), time: time)
+            }
+        }
+        #expect(tracker.ended(1) == [start, kana(expected)])
+    }
+
     @Test mutating func repeatedKeyIsNotTypedAgainWhenReleased() {
         let backspace = [KeyCommand.input(.backspace)]
         _ = tracker.began(1, at: center("⌫"), time: 0)

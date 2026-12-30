@@ -123,6 +123,14 @@ final class KeyboardUITests: XCTestCase {
         tap("空白")
         expectText("かなば漢変わ　")
 
+        // 「た」を通って機能キーまで一息に払うと、「た」の左フリックになる。
+        slideFromSpace(to: "123")
+        tap("か")
+        XCTAssertTrue(candidate("地下").waitForExistence(timeout: 10))
+        candidate("地下").tap()
+        expectText("かなば漢変わ　地下")
+        tap("⌫", "⌫")
+
         // 変換中に数字モードへ移ると、読みはかなのまま確定し、数字は常にそのまま入る。
         slideFromSpace(to: "か")
         tap("123", "5", "#", "空白")

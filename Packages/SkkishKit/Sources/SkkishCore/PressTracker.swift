@@ -54,8 +54,10 @@ public struct PressTracker<ID: Hashable> {
             }
         }
         if let key = frames.firstIndex(where: { $0.contains(point) }) {
-            let slide = keys[key].startsConversion
-                ? SlideGesture(frames: frames, origin: key, allowsFlick: form == .flick, at: point, time: time) : nil
+            let slide = keys[key].startsConversion ? SlideGesture(
+                frames: frames, origin: key, targets: Set(keys.indices.filter { keys[$0].tap.canStartReading }),
+                allowsFlick: form == .flick, at: point, time: time
+            ) : nil
             presses[id] = Press(key: key, start: point, slide: slide, isChorded: isChorded)
         }
         return commands
