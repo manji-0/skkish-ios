@@ -123,7 +123,8 @@ public final class SKKConverter: KanaKanjiConverting {
 
     /// 辞書をまだ用意していなければ`nil`。その間もかな・カタカナへの変換はできる。
     public var dictionary: SKKDictionary?
-    /// SKK辞書にない専門用語。候補はSKK辞書より後に出す。
+    /// SKK辞書にない専門用語とカタカナ語。候補はSKK辞書より後に出す。
+    /// 読みをそのままカタカナにした語があれば、カタカナで書くのが普通の読みとみなし、辞書の語より先に出す。
     private let terms: SKKDictionary?
     private var userDictionary: SKKUserDictionary
     private var origins: [Origin?] = []
@@ -161,10 +162,18 @@ public final class SKKConverter: KanaKanjiConverting {
             }
         }
 
+        let katakana = reading.kana.applyingTransform(.hiraganaToKatakana, reverse: false)
         if let okuri = reading.okuri, !okuri.isEmpty {
             look(upStem: reading.stem, okuri: okuri)
         } else {
-            look(up: reading.stem, in: .plain) { $0 }
+            let learned = userDictionary.words(for: reading.stem, in: .plain)
+            if let katakana, isUsuallyKatakana(reading.stem, katakana) {
+                for word in learned + [katakana] {
+                    add(word, origin: Origin(key: reading.stem, section: .plain, word: word))
+                }
+            }
+            // 先頭に出さなかったカタカナは、選んだことがなければ最後に回す。
+            look(up: reading.stem, in: .plain) { $0 != katakana || learned.contains($0) ? $0 : nil }
             if let (key, numbers) = SKKNumber.template(for: reading.stem) {
                 look(up: key, in: .plain) { SKKNumber.fill($0, with: numbers) }
             }
@@ -173,11 +182,23 @@ public final class SKKConverter: KanaKanjiConverting {
                 look(upStem: String(reading.stem.prefix(length)), okuri: String(reading.stem.dropFirst(length)))
             }
         }
-        add(reading.kana, origin: nil)
-        if let katakana = reading.kana.applyingTransform(.hiraganaToKatakana, reverse: false) {
-            add(katakana, origin: nil)
+        // ひらがなは改行キーでも確定できるので、カタカナを先にする。
+        if let katakana {
+            let hasOkuri = reading.okuri?.isEmpty == false
+            add(katakana, origin: hasOkuri ? nil : Origin(key: reading.stem, section: .plain, word: katakana))
         }
+        add(reading.kana, origin: nil)
         return results
+    }
+
+    private func isUsuallyKatakana(_ stem: String, _ katakana: String) -> Bool {
+        // 「ー」を含む読みでも、「でーたつうしん」のように辞書に語があればそれを優先する。
+        let words = entries(for: stem, in: .plain).map(\.word)
+        guard words.contains(katakana) || (words.isEmpty && stem.contains("ー")) else { return false }
+        // 「くらす」で「暮らす」を選んだことがあれば、「クラス」を割り込ませない。
+        return !Okurigana.consonants(for: String(stem.suffix(1))).contains { consonant in
+            !userDictionary.words(for: stem.dropLast() + String(consonant), in: .okuri).isEmpty
+        }
     }
 
     public func didCommit(_ candidate: ConversionCandidate) {
@@ -207,10 +228,11 @@ public final class SKKConverter: KanaKanjiConverting {
         [dictionary, terms].compactMap { $0?.candidates(for: key, in: section) }.flatMap { $0 }
     }
 
-    /// 個人辞書のうち、SKK辞書と用語の辞書にない語。読みの順に並べる。
+    /// 個人辞書のうち、辞書になく、読みをカタカナにしただけでもない語。読みの順に並べる。
     public var registeredWords: [RegisteredWord] {
         userDictionary.all.filter { word in
             !entries(for: word.key, in: word.section).contains { $0.word == word.word }
+                && word.word != word.key.applyingTransform(.hiraganaToKatakana, reverse: false)
         }.sorted { ($0.key, $0.word) < ($1.key, $1.word) }
     }
 

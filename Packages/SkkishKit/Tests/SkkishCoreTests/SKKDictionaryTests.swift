@@ -91,19 +91,19 @@ private func makeDictionary() throws -> SKKDictionary {
     }
 
     @Test func explicitOkuriganaUsesOnlyOkuriEntries() throws {
-        #expect(try texts("おく", okuri: "り") == ["送り", "贈り", "遅り", "おくり", "オクリ"])
+        #expect(try texts("おく", okuri: "り") == ["送り", "贈り", "遅り", "オクリ", "おくり"])
         #expect(try texts("い", okuri: "った").prefix(2) == ["言った", "行った"])
         #expect(try texts("か", okuri: "く").first == "書く")
     }
 
     @Test func okuriganaIsInferredWhenNotMarked() throws {
-        #expect(try texts("おくり") == ["送り", "贈り", "遅り", "おくり", "オクリ"])
+        #expect(try texts("おくり") == ["送り", "贈り", "遅り", "オクリ", "おくり"])
         #expect(try texts("よむ").prefix(2) == ["読む", "詠む"])
         #expect(try texts("かんじ").prefix(3) == ["漢字", "幹事", "感じ"])
     }
 
     @Test func numbersFillTheTemplate() throws {
-        #expect(try texts("だい12") == ["第十二", "第１２", "第12", "だい12", "ダイ12"])
+        #expect(try texts("だい12") == ["第十二", "第１２", "第12", "ダイ12", "だい12"])
         #expect(try texts("5にん").prefix(2) == ["五人", "5人"])
     }
 
@@ -135,13 +135,13 @@ private func makeDictionary() throws -> SKKDictionary {
         let first = try makeConverter(), second = try makeConverter()
         first.register("幹時", for: reading)
         try first.saveLearning()
-        second.register("ホン", for: Reading(stem: "ほん"))
+        second.register("翻", for: Reading(stem: "ほん"))
         second.reloadUserDictionary()
         #expect(second.candidates(for: reading).first?.text == "幹時")
         try second.saveLearning()
         let third = try makeConverter()
         #expect(third.candidates(for: reading).first?.text == "幹時")
-        #expect(third.candidates(for: Reading(stem: "ほん")).first?.text == "ホン")
+        #expect(third.candidates(for: Reading(stem: "ほん")).first?.text == "翻")
     }
 
     @Test func onlyWordsMissingFromTheDictionaryAreListedAndRemoved() throws {
@@ -158,11 +158,11 @@ private func makeDictionary() throws -> SKKDictionary {
         second.remove(try #require(second.registeredWords.first))
         try second.saveLearning()
         // 先に開いていたキーボードが、別の語を保存しても復活しない。
-        first.register("ホン", for: Reading(stem: "ほん"))
+        first.register("翻", for: Reading(stem: "ほん"))
         try first.saveLearning()
 
         let third = try makeConverter()
-        #expect(third.registeredWords.map(\.displayWord) == ["ググ〜", "ホン"])
+        #expect(third.registeredWords.map(\.displayWord) == ["ググ〜", "翻"])
         #expect(third.candidates(for: reading).map(\.text).prefix(2) == ["感じ", "漢字"])
     }
 
@@ -192,8 +192,34 @@ private func makeDictionary() throws -> SKKDictionary {
         #expect(converter.candidates(for: Reading(stem: "とつほう")).first?.text == "凸包")
     }
 
+    @Test func usualKatakanaComesFirst() throws {
+        let terms = try SKKDictionary(compiled: Data("!skkish-dictionary-1\nnおくり /オクリ/\nnばぐ /バグ/\nnでーたつうしん /データ通信/\n".utf8))
+        let converter = SKKConverter(
+            dictionary: try makeDictionary(), terms: terms, userDictionary: SKKUserDictionary(url: userURL)
+        )
+        func first(_ stem: String) -> String? { converter.candidates(for: Reading(stem: stem)).first?.text }
+        #expect(first("いんすとーる") == "インストール")
+        #expect(first("ばぐ") == "バグ")
+        #expect(first("かんじ") == "漢字")
+        #expect(first("でーたつうしん") == "データ通信")
+
+        // 送り仮名の付く語を選んだら、次からカタカナを割り込ませない。
+        let candidates = converter.candidates(for: Reading(stem: "おくり"))
+        #expect(candidates.first?.text == "オクリ")
+        converter.didCommit(try #require(candidates.first { $0.text == "贈り" }))
+        #expect(first("おくり") == "送り")
+    }
+
+    @Test func committedKatakanaIsLearnedButNotListed() throws {
+        let converter = try makeConverter()
+        let katakana = try #require(converter.candidates(for: Reading(stem: "かんじ")).first { $0.text == "カンジ" })
+        converter.didCommit(katakana)
+        #expect(converter.candidates(for: Reading(stem: "かんじ")).first?.text == "カンジ")
+        #expect(converter.registeredWords.isEmpty)
+    }
+
     @Test func worksWithoutADictionary() {
         let converter = SKKConverter(dictionary: nil, userDictionary: SKKUserDictionary(url: userURL))
-        #expect(converter.candidates(for: Reading(stem: "ほん")).map(\.text) == ["ほん", "ホン"])
+        #expect(converter.candidates(for: Reading(stem: "ほん")).map(\.text) == ["ホン", "ほん"])
     }
 }

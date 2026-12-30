@@ -157,6 +157,15 @@ def mozc_words():
     return costs
 
 
+def usually_katakana(mozc):
+    """漢字を使う書き方よりカタカナがはっきり使われやすい読み。"""
+    for reading, costs in mozc.items():
+        cost = costs.get(katakana(reading), 99999)
+        others = [c for word, c in costs.items() if KANJI.search(word)]
+        if KANA.fullmatch(reading) and cost <= 8000 and cost + 500 <= min(others, default=99999):
+            yield reading
+
+
 def is_term(reading, word):
     return bool(
         KANA.fullmatch(reading) and 2 <= len(word) <= 20
@@ -175,11 +184,17 @@ def main():
                 counts[source] += 1
     print("集めた用語", dict(counts))
 
-    # SKKモードでは、どの読みにもカタカナの候補が出る。
+    mozc = mozc_words()
     known = skk_words()
+    # 読みをそのままカタカナにした語は、カタカナで書くのが普通の読みの印になる。
+    usual = set(usually_katakana(mozc))
     lines = []
-    for reading, words in terms.items():
+    for reading in terms.keys() | usual:
+        words = terms.get(reading, [])
         added = [w for w in words if w not in known.get(reading, ()) and w != katakana(reading)]
+        # 「ー」を含む読みは、ほかの語がなければ印がなくてもカタカナとわかる。
+        if reading in usual and ("ー" not in reading or added or reading in known):
+            added.insert(0, katakana(reading))
         if added:
             lines.append(f"n{reading} /{'/'.join(added)}/\n".encode())
     output = b"!skkish-dictionary-1\n" + b"".join(sorted(lines))
@@ -187,10 +202,9 @@ def main():
     print("SKK用の見出し", len(lines), len(output), "バイト")
 
     # 元からある語の順位を変えないよう、同じ読みの語より出にくくする。
-    known = mozc_words()
     lines = []
     for reading, words in sorted(terms.items()):
-        existing = known.get(reading, {})
+        existing = mozc.get(reading, {})
         floor = max([7000] + [cost + 1000 for cost in existing.values()])
         for index, word in enumerate(w for w in words if w not in existing):
             # 短い読みはほかの語の一部と紛れやすい。
