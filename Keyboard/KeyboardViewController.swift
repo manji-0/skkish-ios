@@ -5,6 +5,8 @@ import UIKit
 
 final class KeyboardViewController: UIInputViewController {
     private enum Shift { case off, once, locked }
+    /// 候補行の下に出すもの。
+    private enum Panel { case keys, wordList, candidateList }
 
     private static let logger = Logger(subsystem: "Skkish", category: "Keyboard")
 
@@ -23,6 +25,8 @@ final class KeyboardViewController: UIInputViewController {
     private let candidateBar = CandidateBar()
     private let pad = KeyPadView()
     private let wordList = WordListView()
+    private let candidateList = CandidateListView()
+    private var panel = Panel.keys
     private var heightConstraint: NSLayoutConstraint?
     private var markedTextCheck: Task<Void, Never>?
 
@@ -35,13 +39,26 @@ final class KeyboardViewController: UIInputViewController {
             apply(engine.selectCandidate(at: index))
         }
         candidateBar.onAccessory = { [weak self] in self?.perform($0) }
+        candidateBar.onToggleList = { [weak self] in
+            guard let self else { return }
+            setPanel(panel == .candidateList ? .keys : .candidateList)
+            refreshState()
+        }
+        candidateList.onSelect = { [weak self] index in
+            guard let self, let engine else { return }
+            setPanel(.keys)
+            apply(engine.selectCandidate(at: index))
+        }
+        candidateList.isHidden = true
         wordList.isHidden = true
         wordList.onDelete = { [weak self] word in
             (self?.converter as? SKKConverter)?.remove(word)
             self?.saveLearning()
         }
-        for subview in [candidateBar, pad, wordList] {
+        for subview in [candidateBar, pad, wordList, candidateList] {
             subview.translatesAutoresizingMaskIntoConstraints = false
+            // 完全に透明な場所を触っても、キーボード拡張には届かない。文字の間も押せるように、見えない濃さの色を敷く。
+            subview.backgroundColor = UIColor(white: 0.5, alpha: 0.01)
             view.addSubview(subview)
         }
         let height = view.heightAnchor.constraint(equalToConstant: 260)
@@ -61,6 +78,10 @@ final class KeyboardViewController: UIInputViewController {
             wordList.leadingAnchor.constraint(equalTo: pad.leadingAnchor),
             wordList.trailingAnchor.constraint(equalTo: pad.trailingAnchor),
             wordList.bottomAnchor.constraint(equalTo: pad.bottomAnchor),
+            candidateList.topAnchor.constraint(equalTo: pad.topAnchor),
+            candidateList.leadingAnchor.constraint(equalTo: pad.leadingAnchor),
+            candidateList.trailingAnchor.constraint(equalTo: pad.trailingAnchor),
+            candidateList.bottomAnchor.constraint(equalTo: pad.bottomAnchor),
         ])
     }
 
@@ -73,7 +94,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         engine?.endKatakana()
         reloadDictionaries()
-        setWordListVisible(false)
+        setPanel(.keys)
         reloadLayout()
     }
 
@@ -186,6 +207,8 @@ final class KeyboardViewController: UIInputViewController {
 
     private func refreshState() {
         guard let engine else { return }
+        // 登録を始めたときや未確定文字列が失われたときなど、候補が変わったら一覧を閉じる。
+        if panel == .candidateList, engine.candidates != candidateList.candidates { setPanel(.keys) }
         let phase = engine.phase
         var selected: Int?
         var hint = ""
@@ -209,23 +232,43 @@ final class KeyboardViewController: UIInputViewController {
             selected = index
             titles.space = "次候補"
         }
-        if !wordList.isHidden { hint = "登録した単語" }
-        candidateBar.show(engine.candidates, selected: selected, hint: hint, accessory: accessory(for: engine))
+        switch panel {
+        case .keys: break
+        case .wordList: hint = "登録した単語"
+        case .candidateList: hint = "候補 \(engine.candidates.count)件"
+        }
+        candidateBar.show(
+            panel == .candidateList ? [] : engine.candidates, selected: panel == .candidateList ? nil : selected,
+            hint: hint, accessory: accessory(for: engine), isListOpen: panel == .candidateList
+        )
         pad.setTitles([.space: titles.space, .enter: titles.enter, .startConversion: titles.start])
         pad.isConversionActive = settings.mode == .skk && phase != .idle
     }
 
     private func accessory(for engine: InputEngine) -> CandidateBar.Accessory? {
-        if !wordList.isHidden { return .closeWordList }
+        if panel == .wordList { return .closeWordList }
         if engine.canRegisterWord { return .register }
         let isWaiting = engine.phase == .idle && engine.registration == nil && engine.markedText.isEmpty
         return isWaiting && layoutContext.startsConversion ? .openWordList : nil
     }
 
-    private func setWordListVisible(_ isVisible: Bool) {
-        if isVisible, let converter = converter as? SKKConverter { wordList.show(converter.registeredWords) }
-        wordList.isHidden = !isVisible
-        pad.isHidden = isVisible
+    private func setPanel(_ next: Panel) {
+        guard next != panel else { return }
+        panel = next
+        // 長押しの途中でキーを隠しても、繰り返しが続かないようにする。
+        if next != .keys { pad.cancelPresses() }
+        pad.isHidden = next != .keys
+        wordList.isHidden = next != .wordList
+        candidateList.isHidden = next != .candidateList
+        switch next {
+        case .keys: break
+        case .wordList:
+            if let converter = converter as? SKKConverter { wordList.show(converter.registeredWords) }
+        case .candidateList:
+            guard let engine else { return }
+            let selected: Int? = if case .selecting(_, let index) = engine.phase { index } else { nil }
+            candidateList.show(engine.candidates, selected: selected)
+        }
     }
 
     private var returnKeyTitle: String {
@@ -278,7 +321,7 @@ final class KeyboardViewController: UIInputViewController {
         case .register:
             apply(engine.startRegistration())
         case .openWordList, .closeWordList:
-            setWordListVisible(accessory == .openWordList)
+            setPanel(accessory == .openWordList ? .wordList : .keys)
             refreshState()
         }
     }

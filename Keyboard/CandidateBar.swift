@@ -6,6 +6,7 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
 
     var onSelect: ((Int) -> Void)?
     var onAccessory: ((Accessory) -> Void)?
+    var onToggleList: (() -> Void)?
 
     /// 右端に固定するボタン。
     enum Accessory {
@@ -13,7 +14,7 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
 
         var title: String {
             switch self {
-            case .register: "＋登録"
+            case .register: "登録"
             case .openWordList: "登録語"
             case .closeWordList: "閉じる"
             }
@@ -41,7 +42,11 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
     private let hintLabel = UILabel()
     private let collection: UICollectionView
     private let accessoryButton = UIButton(type: .system)
-    private static let accessoryWidth: CGFloat = 68
+    private static let accessoryWidth: CGFloat = 74
+    private let listButton = UIButton(type: .system)
+    private static let listButtonWidth: CGFloat = 44
+    private var isListOpen = false
+    private let separator = UIView()
 
     override init(frame: CGRect) {
         let layout = UICollectionViewFlowLayout()
@@ -63,7 +68,6 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
         hintLabel.font = .systemFont(ofSize: 14)
         hintLabel.textColor = .secondaryLabel
         accessoryButton.isHidden = true
-        accessoryButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
         accessoryButton.addAction(UIAction { [weak self] _ in
             guard let self, let accessory else { return }
             onAccessory?(accessory)
@@ -71,6 +75,11 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
         addSubview(collection)
         addSubview(hintLabel)
         addSubview(accessoryButton)
+        listButton.accessibilityIdentifier = "toggle-candidate-list"
+        listButton.addAction(UIAction { [weak self] _ in self?.onToggleList?() }, for: .touchUpInside)
+        addSubview(listButton)
+        separator.backgroundColor = .separator
+        addSubview(separator)
     }
 
     @available(*, unavailable)
@@ -79,18 +88,63 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
     override func layoutSubviews() {
         super.layoutSubviews()
         // 候補が多くてもすぐ押せるように、ボタンは右端に固定する。
-        let (button, list) = bounds.divided(atDistance: accessoryButton.isHidden ? 0 : Self.accessoryWidth, from: .maxXEdge)
+        let (button, rest) = bounds.divided(atDistance: accessoryButton.isHidden ? 0 : Self.accessoryWidth, from: .maxXEdge)
         accessoryButton.frame = button
+        listButton.isHidden = !isListOpen && !overflows(rest.width)
+        let (toggle, list) = rest.divided(atDistance: listButton.isHidden ? 0 : Self.listButtonWidth, from: .maxXEdge)
+        listButton.frame = toggle
+        separator.isHidden = listButton.isHidden
+        separator.frame = CGRect(x: toggle.minX, y: 12, width: 1, height: bounds.height - 24)
         collection.frame = list
         hintLabel.frame = list.insetBy(dx: 14, dy: 0)
     }
 
-    func show(_ candidates: [ConversionCandidate], selected: Int?, hint: String, accessory: Accessory?) {
+    /// 押せる範囲は行の高さいっぱいのまま、背景だけを小さいカプセル型にする。
+    private static func configuration(for accessory: Accessory) -> UIButton.Configuration {
+        var configuration = UIButton.Configuration.plain()
+        configuration.attributedTitle = AttributedString(
+            accessory.title, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 14, weight: .medium)])
+        )
+        if accessory == .register {
+            configuration.image = UIImage(systemName: "plus")
+            configuration.preferredSymbolConfigurationForImage = .init(pointSize: 11, weight: .semibold)
+            configuration.imagePadding = 3
+        }
+        configuration.baseForegroundColor = .label
+        configuration.contentInsets = .init(top: 0, leading: 4, bottom: 0, trailing: 8)
+        configuration.titleLineBreakMode = .byClipping
+        configuration.background.backgroundColor = .tertiarySystemFill
+        configuration.background.cornerRadius = 15
+        configuration.background.backgroundInsets = .init(top: 7, leading: 2, bottom: 7, trailing: 6)
+        return configuration
+    }
+
+    private func overflows(_ width: CGFloat) -> Bool {
+        var total: CGFloat = 0
+        return candidates.contains { candidate in
+            total += CandidateCell.width(of: candidate)
+            return total > width
+        }
+    }
+
+    func show(
+        _ candidates: [ConversionCandidate], selected: Int?, hint: String, accessory: Accessory?, isListOpen: Bool
+    ) {
         hintLabel.text = hint
+        if isListOpen != self.isListOpen || listButton.configuration == nil {
+            self.isListOpen = isListOpen
+            var configuration = UIButton.Configuration.plain()
+            configuration.image = UIImage(systemName: isListOpen ? "chevron.up" : "chevron.down")
+            configuration.preferredSymbolConfigurationForImage = .init(pointSize: 15, weight: .medium)
+            configuration.baseForegroundColor = .label
+            listButton.configuration = configuration
+            listButton.accessibilityLabel = isListOpen ? "候補の一覧を閉じる" : "候補の一覧"
+            setNeedsLayout()
+        }
         if accessory != self.accessory {
             self.accessory = accessory
             accessoryButton.isHidden = accessory == nil
-            accessoryButton.setTitle(accessory?.title, for: .normal)
+            accessoryButton.configuration = accessory.map(Self.configuration)
             accessoryButton.accessibilityLabel = accessory?.spokenName
             accessoryButton.accessibilityIdentifier = accessory?.identifier
             setNeedsLayout()
@@ -106,9 +160,10 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
             }
         } else {
             collection.reloadData()
+            setNeedsLayout()
         }
         if let selected {
-            collection.layoutIfNeeded()
+            layoutIfNeeded()
             collection.scrollToItem(at: IndexPath(item: selected, section: 0), at: .centeredHorizontally, animated: false)
         } else if !isSameList {
             collection.contentOffset = .zero
@@ -130,8 +185,7 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
     func collectionView(
         _ collectionView: UICollectionView, layout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath
     ) -> CGSize {
-        let width = CandidateCell.attributedText(candidates[indexPath.item], isSelected: false).size().width
-        return CGSize(width: max(44, ceil(width) + 24), height: Self.height)
+        CGSize(width: CandidateCell.width(of: candidates[indexPath.item]), height: Self.height)
     }
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
@@ -139,7 +193,7 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
     }
 }
 
-private final class CandidateCell: UICollectionViewCell {
+final class CandidateCell: UICollectionViewCell {
     private let label = UILabel()
 
     override init(frame: CGRect) {
@@ -159,7 +213,11 @@ private final class CandidateCell: UICollectionViewCell {
         label.frame = contentView.bounds.insetBy(dx: 3, dy: 5)
     }
 
-    static func attributedText(_ candidate: ConversionCandidate, isSelected: Bool) -> NSAttributedString {
+    static func width(of candidate: ConversionCandidate) -> CGFloat {
+        max(44, ceil(attributedText(candidate, isSelected: false).size().width) + 24)
+    }
+
+    private static func attributedText(_ candidate: ConversionCandidate, isSelected: Bool) -> NSAttributedString {
         let text = NSMutableAttributedString(string: candidate.text, attributes: [
             .font: UIFont.systemFont(ofSize: 18), .foregroundColor: isSelected ? UIColor.white : .label,
         ])

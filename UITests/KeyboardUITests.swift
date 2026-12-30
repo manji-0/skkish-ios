@@ -184,6 +184,31 @@ final class KeyboardUITests: XCTestCase {
         XCTAssertEqual(memo.value as? String, "漢字や")
     }
 
+    func testPicksACandidateFromTheList() {
+        choose("通常フリック", "変換開始から入力した文字だけ")
+        let toggle = app.descendants(matching: .any)["toggle-candidate-list"].firstMatch
+        tap("▽変換")
+        flick("か", dy: 1)
+        flick("あ", dy: -1)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        toggle.tap()
+        let list = app.descendants(matching: .any)["candidate-list"].firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        XCTAssertFalse(key("か").exists)
+        capture("candidate-list")
+        // 閉じると、読みを保ったままキーに戻る。
+        toggle.tap()
+        XCTAssertTrue(key("か").waitForExistence(timeout: 5))
+        toggle.tap()
+        let last = candidate("コウ")
+        for _ in 0..<20 where !(last.exists && last.isHittable) { list.swipeUp() }
+        capture("candidate-list-end")
+        last.tap()
+        XCTAssertTrue(key("か").waitForExistence(timeout: 5))
+        tap("か")
+        expectText("コウか")
+    }
+
     func testKatakanaMode() {
         choose("通常フリック", "変換開始から入力した文字だけ")
         flick("ABC", dy: 1)
