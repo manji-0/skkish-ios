@@ -8,6 +8,9 @@ final class KeyboardViewController: UIInputViewController {
 
     private static let logger = Logger(subsystem: "Skkish", category: "Keyboard")
 
+    /// 学習の保存先がプロセスで1つなので、キーボードが作り直されても同じものを使う。
+    private static weak var sharedMozc: MozcConverter?
+
     private var settings = KeyboardSettings()
     private var converter: (any KanaKanjiConverting)?
     private var engine: InputEngine?
@@ -76,6 +79,8 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        // 長押しの途中で閉じても、繰り返しが続かないようにする。
+        pad.cancelPresses()
         if let engine { apply(engine.commitAll()) }
         saveLearning()
     }
@@ -96,23 +101,27 @@ final class KeyboardViewController: UIInputViewController {
     /// 学習データは拡張自身の領域に置くため、フルアクセスは要らない。
     private func makeEngine() {
         let directory = URL.applicationSupportDirectory
-        let converter: any KanaKanjiConverting
-        switch settings.mode {
-        case .skk:
-            converter = SKKConverter(
-                dictionary: nil, terms: Self.loadTerms(),
-                userDictionary: SKKUserDictionary(url: directory.appending(path: "user-dictionary.json"))
-            )
-            dictionaryDate = nil
-        case .standard:
-            do {
-                converter = try MozcConverter(profileDirectory: directory.appending(path: "Mozc"))
-            } catch {
-                fatalError("Mozcを始められません: \(error)")
-            }
-        }
+        let mozc = settings.mode == .standard ? Self.loadMozc(profileDirectory: directory.appending(path: "Mozc")) : nil
+        // Mozcを始められないときは、SKK辞書で変換する。
+        let converter: any KanaKanjiConverting = mozc ?? SKKConverter(
+            dictionary: nil, terms: Self.loadTerms(),
+            userDictionary: SKKUserDictionary(url: directory.appending(path: "user-dictionary.json"))
+        )
+        dictionaryDate = nil
         self.converter = converter
         engine = InputEngine(mode: settings.mode, converter: converter)
+    }
+
+    private static func loadMozc(profileDirectory: URL) -> MozcConverter? {
+        if let sharedMozc { return sharedMozc }
+        do {
+            let mozc = try MozcConverter(profileDirectory: profileDirectory)
+            sharedMozc = mozc
+            return mozc
+        } catch {
+            logger.error("Mozcを始められません: \(error)")
+            return nil
+        }
     }
 
     /// 数学・情報・ビジネスなどの用語。Scripts/build-terms.pyで作り、拡張に同梱する。

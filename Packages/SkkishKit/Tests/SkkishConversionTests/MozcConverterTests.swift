@@ -54,4 +54,26 @@ import Testing
         let second = try MozcConverter(profileDirectory: directory)
         #expect(second.candidates(for: Reading(stem: "かんじ")).first?.text == "漢字")
     }
+
+    @Test func readingWithoutCandidatesCanStillBeSelected() throws {
+        let engine = InputEngine(mode: .standard, converter: try makeConverter())
+        _ = engine.handle(.kana("々"))
+        _ = engine.handle(.space(" "))
+        #expect(engine.handle(.enter).contains(.insert("々")))
+        #expect(engine.phase == .idle)
+    }
+
+    /// 長い読みは前から順に変換し、1文字も失わない。
+    @Test func longReadingIsConvertedFromTheFront() throws {
+        let engine = InputEngine(mode: .standard, converter: try makeConverter())
+        let limit = MozcConverter.maximumReadingLength
+        let kana = String(repeating: "しょうかい", count: limit / 5) + "あした"
+        for character in kana { _ = engine.handle(.kana(String(character))) }
+        #expect(engine.markedText == kana)
+        #expect(engine.candidates.allSatisfy { $0.consumed <= limit })
+        let whole = try #require(engine.candidates.firstIndex { $0.consumed == limit })
+        _ = engine.selectCandidate(at: whole)
+        #expect(engine.phase == .composing(Reading(stem: "あした")))
+        #expect(engine.candidates.contains { $0.text == "明日" })
+    }
 }

@@ -99,7 +99,14 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
         guard !isSameList || selected != self.selected else { return }
         self.candidates = candidates
         self.selected = selected
-        collection.reloadData()
+        if isSameList {
+            // 候補が多いと全体の作り直しは重いので、見えている候補の色だけを変える。
+            for case let cell as CandidateCell in collection.visibleCells {
+                if let item = collection.indexPath(for: cell)?.item { cell.show(candidates[item], isSelected: item == selected) }
+            }
+        } else {
+            collection.reloadData()
+        }
         if let selected {
             collection.layoutIfNeeded()
             collection.scrollToItem(at: IndexPath(item: selected, section: 0), at: .centeredHorizontally, animated: false)

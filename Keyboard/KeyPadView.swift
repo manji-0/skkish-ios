@@ -130,7 +130,8 @@ final class KeyPadView: UIView {
         cancelPresses()
     }
 
-    private func cancelPresses() {
+    /// 押されているキーを、入力せずに離したことにする。
+    func cancelPresses() {
         if let layout {
             tracker = PressTracker(keys: layout.keys, frames: keyViews.map(\.frame))
         }
@@ -151,11 +152,14 @@ final class KeyPadView: UIView {
         repeating = (touch, Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(450))
             while !Task.isCancelled {
-                guard let self else { return }
-                if let command = tracker.repeated(touch) { onCommand?(command) }
+                self?.repeatInput(of: touch)
                 try? await Task.sleep(for: .milliseconds(80))
             }
         })
+    }
+
+    private func repeatInput(of touch: UITouch) {
+        if let command = tracker.repeated(touch) { onCommand?(command) }
     }
 
     private func showSelection(for touch: UITouch?) {

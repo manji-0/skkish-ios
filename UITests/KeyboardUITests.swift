@@ -78,6 +78,23 @@ final class KeyboardUITests: XCTestCase {
         add(attachment)
     }
 
+    /// 文書から得られる文脈は途中で切れることがある。それを未確定文字列が失われたとみなさないこと。
+    func testCompositionSurvivesPunctuationAndPauses() {
+        choose("通常フリック", "入力した文字すべて", "大西配列キーボード", "ダイアラ")
+        for _ in 0..<3 {
+            tap("か", "な", "、")
+            flick("、", dx: -1)
+        }
+        tap("た")
+        Thread.sleep(forTimeInterval: 1.5)
+        tap("な")
+        Thread.sleep(forTimeInterval: 1.5)
+        let anyCandidate = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'candidate-'")).firstMatch
+        XCTAssertTrue(anyCandidate.exists)
+        tap("改行")
+        expectText("かな、。かな、。かな、。たな")
+    }
+
     func testSKKModeConvertsOnlyAfterStartKey() {
         choose("通常フリック", "変換開始から入力した文字だけ", "大西配列キーボード", "ダイアラ")
         tap("か", "な")

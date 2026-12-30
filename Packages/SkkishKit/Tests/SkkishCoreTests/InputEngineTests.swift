@@ -483,3 +483,73 @@ private final class Editor {
         #expect(editor.document == "オクり")
     }
 }
+
+/// 実際のキー配列にあるすべての入力をでたらめな順に打ち、状態が壊れないことを確かめる。
+@Suite struct RandomInputTests {
+    /// 失敗を再現できるように、種から決まる乱数を使う。
+    private struct SeededGenerator: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return state ^ (state >> 32)
+        }
+    }
+
+    private static let actions: [InputAction] = {
+        var actions: Set<InputAction> = []
+        for mode in ConversionMode.allCases {
+            for japanese in JapaneseLayout.allCases {
+                for face in Face.allCases {
+                    let settings = KeyboardSettings(mode: mode, japaneseLayout: japanese)
+                    for key in KeyLayout(LayoutContext(settings: settings, face: face)).keys {
+                        for option in [key.tap] + key.flicks.values {
+                            if case .input(let action) = option.command { actions.insert(action) }
+                        }
+                    }
+                }
+            }
+        }
+        return actions.sorted { "\($0)" < "\($1)" }
+    }()
+
+    @Test(arguments: ["skk", "dictionary", "standard"], 1...20)
+    func anySequenceKeepsTheStateConsistent(kind: String, seed: Int) throws {
+        let editor = switch kind {
+        case "dictionary": try Editor(dictionary: "aおくr /送/贈/\naかk /書/\nnか /蚊/香/\nnかんじ /漢字/感じ/\n")
+        case "standard": Editor(.standard)
+        default: Editor(.skk)
+        }
+        let engine = editor.engine
+        var random = SeededGenerator(state: UInt64(seed))
+        // 編集操作を混ぜる割合を変えて、長い読みも短い読みも作る。
+        let typing = Double.random(in: 0.3...0.95, using: &random)
+        let typed = Self.actions.filter {
+            switch $0 {
+            case .kana, .romaji, .startConversionWithRomaji: true
+            default: false
+            }
+        }
+        for step in 0..<500 {
+            if Double.random(in: 0..<1, using: &random) < typing {
+                editor.send(try #require(typed.randomElement(using: &random)))
+            } else {
+                switch Int.random(in: 0..<8, using: &random) {
+                case 0: editor.apply(engine.selectCandidate(at: Int.random(in: 0..<6, using: &random)))
+                case 1: editor.apply(engine.toggleKatakana())
+                case 2: editor.apply(engine.startRegistration())
+                case 3: editor.apply(engine.commitComposition())
+                default: editor.send(try #require(Self.actions.randomElement(using: &random)))
+                }
+            }
+            try #require(editor.marked == engine.markedText, "手順\(step)")
+            switch engine.phase {
+            case .idle: try #require(engine.candidates.isEmpty, "手順\(step)")
+            case .composing(let reading): try #require(reading.kana.isEmpty || !engine.candidates.isEmpty, "手順\(step)")
+            case .selecting(_, let index): try #require(engine.candidates.indices.contains(index), "手順\(step)")
+            }
+        }
+        editor.apply(engine.commitAll())
+        #expect(editor.marked.isEmpty)
+        #expect(engine.phase == .idle && engine.registration == nil)
+    }
+}
