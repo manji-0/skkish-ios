@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import SkkishCore
 
@@ -28,6 +29,14 @@ private final class Editor {
     let engine: InputEngine
 
     init(_ mode: ConversionMode) { engine = InputEngine(mode: mode, converter: converter) }
+    /// SKK辞書による変換を使う。
+    init(dictionary: String) throws {
+        let user = FileManager.default.temporaryDirectory.appending(path: "SkkishTests-\(UUID().uuidString)/user.json")
+        engine = InputEngine(mode: .skk, converter: SKKConverter(
+            dictionary: try SKKDictionary(compiled: Data("!skkish-dictionary-1\n\(dictionary)".utf8)),
+            userDictionary: SKKUserDictionary(url: user)
+        ))
+    }
 
     func apply(_ edits: [DocumentEdit]) {
         for edit in edits {
@@ -414,5 +423,63 @@ private final class Editor {
         toggle(editor)
         #expect(editor.engine.isKatakana)
         #expect(editor.engine.phase == .idle)
+    }
+}
+
+@Suite struct OkuriganaSelectionTests {
+    private let editor: Editor
+
+    init() throws {
+        editor = try Editor(dictionary: "aいt /言/行/\naおくr /送/贈/\naおよg /泳/\naかg /嗅/\naかk /書/\naよn /読/\n")
+    }
+
+    /// 「*」は変換開始のキー、「゛」は「小゛゜」のキー。
+    private func type(_ keys: String) {
+        for key in keys {
+            switch key {
+            case "*": editor.send(.startConversion)
+            case "゛": editor.send(.transformKana)
+            default: editor.send(.kana(String(key)))
+            }
+        }
+    }
+
+    @Test(arguments: [
+        ("*おく*り", "", "送り"), ("*おく*りま", "送りま", ""),
+        ("*か*く", "", "書く"), ("*か*く゛", "", "嗅ぐ"), ("*およ*く", "", "およく"), ("*およ*く゛", "", "泳ぐ"),
+        ("*い*つ゛", "", "いっ"), ("*い*つ゛た", "", "言った"), ("*い*つ゛たら", "言ったら", ""),
+        ("*おく*り*か*く", "送り", "書く"),
+    ])
+    func firstCandidateIsSelectedOnceTheOkuriganaIsTyped(keys: String, document: String, marked: String) {
+        type(keys)
+        #expect(editor.document == document)
+        #expect(editor.marked == marked)
+    }
+
+    @Test func romajiShowsAndKeepsTheNextConsonant() {
+        editor.send(.startConversionWithRomaji("y"), .romaji("o"), .startConversionWithRomaji("n"), .romaji("d"))
+        #expect(editor.marked == "読んd")
+        editor.send(.romaji("a"))
+        #expect(editor.document == "読んだ")
+        #expect(editor.marked == "")
+    }
+
+    @Test func otherCandidatesAndRegistrationAreStillAvailable() {
+        type("*おく*り")
+        editor.send(.space("　"))
+        #expect(editor.marked == "贈り")
+        editor.send(.backspace)
+        #expect(editor.engine.phase == .composing(Reading(stem: "おく", okuri: "り")))
+
+        type("り")
+        editor.send(.backspace, .backspace)
+        #expect(editor.engine.phase == .composing(Reading(stem: "おく", okuri: "り")))
+        editor.send(.backspace)
+        type("り")
+        #expect(editor.engine.canRegisterWord)
+        editor.apply(editor.engine.startRegistration())
+        type("オク")
+        editor.send(.enter)
+        #expect(editor.document == "オクり")
     }
 }

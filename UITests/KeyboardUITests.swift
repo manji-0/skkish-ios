@@ -108,7 +108,8 @@ final class KeyboardUITests: XCTestCase {
         tap("▽変換", "わ")
         XCTAssertTrue(candidate("変わ").waitForExistence(timeout: 10))
         capture("skk-okuri")
-        candidate("変わ").tap()
+        // 送り仮名を打つと、先頭の候補が選ばれている。
+        tap("改行")
         expectText("かなば漢変わ")
 
         tap("空白")

@@ -161,7 +161,7 @@ public final class InputEngine {
     }
 
     public var canRegisterWord: Bool {
-        guard registration == nil, case .composing = phase else { return false }
+        guard registration == nil, phase != .idle else { return false }
         return converter.canRegisterWord(for: candidateReading)
     }
 
@@ -221,6 +221,7 @@ public final class InputEngine {
         switch phase {
         case .composing(let reading):
             compose(reading.appending(text))
+            selectIfOkuriIsComplete()
         case .idle where mode == .standard && !isKatakana:
             compose(Reading(stem: text))
         case .idle, .selecting:
@@ -253,12 +254,16 @@ public final class InputEngine {
         case .composing(let reading):
             guard let last = reading.kana.last, let next = KanaTransform.next(after: last) else { return }
             compose(reading.replacingLast(with: next))
+            selectIfOkuriIsComplete()
         case .idle:
             guard let last = (registration?.word ?? contextBefore)?.last, let next = KanaTransform.next(after: last) else { return }
             deleteBackward()
             insert(String(next))
-        case .selecting:
-            break
+        case .selecting(let reading, _):
+            // 送り仮名を打つとすぐ候補が選ばれるので、そのあとの濁点や小書きは送り仮名を直すものとみなす。
+            guard let last = reading.okuri?.last, let next = KanaTransform.next(after: last) else { return }
+            compose(reading.replacingLast(with: next))
+            selectIfOkuriIsComplete()
         }
     }
 
@@ -347,6 +352,15 @@ public final class InputEngine {
         guard reading != candidateReading || candidates.isEmpty else { return }
         candidateReading = reading
         candidates = reading.kana.isEmpty ? [] : converter.candidates(for: reading)
+    }
+
+    /// 送り仮名が決まったら、先頭の候補を選ぶ。「っ」は次の文字まで待つ。
+    private func selectIfOkuriIsComplete() {
+        guard case .composing(let reading) = phase, let okuri = reading.okuri, !okuri.isEmpty, okuri != "っ",
+              // 辞書に語がなければ、候補は読みをかなにしたものしかない。
+              let first = candidates.first, first.text != reading.kana, first.text != reading.kana.katakana
+        else { return }
+        phase = .selecting(reading, index: 0)
     }
 
     private func setIdle() {
@@ -442,7 +456,7 @@ public final class InputEngine {
         case .composing(let reading):
             reading.kana + romaji.pending
         case .selecting(let reading, let index):
-            candidates[index].text + reading.kana.dropFirst(candidates[index].consumed)
+            candidates[index].text + reading.kana.dropFirst(candidates[index].consumed) + romaji.pending
         }
     }
 }
