@@ -68,6 +68,7 @@ final class KeyboardViewController: UIInputViewController {
             settings = stored
             makeEngine()
         }
+        engine?.endKatakana()
         reloadDictionaries()
         setWordListVisible(false)
         reloadLayout()
@@ -163,13 +164,14 @@ final class KeyboardViewController: UIInputViewController {
         }
         let height = CandidateBar.height + rowHeight * CGFloat(layout.rows)
         if heightConstraint?.constant != height { heightConstraint?.constant = height }
-        pad.show(layout, isShiftLocked: shift == .locked)
+        pad.show(layout, isShiftLocked: shift == .locked, isKatakana: engine?.isKatakana == true)
         refreshState()
     }
 
     private var layoutContext: LayoutContext {
         LayoutContext(
-            settings: settings, face: face, isShifted: shift != .off, showsNextKeyboardKey: needsInputModeSwitchKey
+            settings: settings, face: face, isShifted: shift != .off,
+            isKatakana: engine?.isKatakana == true, showsNextKeyboardKey: needsInputModeSwitchKey
         )
     }
 
@@ -178,23 +180,29 @@ final class KeyboardViewController: UIInputViewController {
         let phase = engine.phase
         var selected: Int?
         var hint = ""
-        var titles = (space: settings.mode == .skk ? "▽送り" : "変換", enter: "確定")
+        var titles = (space: "変換", enter: "確定", start: "▽変換")
         switch phase {
         case .idle:
-            titles = (layoutContext.startsConversion ? "▽空白" : "空白", returnKeyTitle)
+            titles.space = "空白"
+            titles.enter = returnKeyTitle
             if let registration = engine.registration {
                 titles.enter = registration.word.isEmpty ? "やめる" : "登録"
                 hint = "「\(registration.reading.stem)」の単語を入力して「登録」"
             } else if isDictionaryMissing, face == .japanese { hint = "Skkishアプリで辞書をダウンロードしてください" }
         case .composing(let reading):
-            if reading.kana.isEmpty { hint = "▽ 変換する読みを入力" }
+            if reading.kana.isEmpty {
+                titles.space = "空白"
+                hint = "▽ 変換する読みを入力"
+            } else {
+                titles.start = "▽送り"
+            }
         case .selecting(_, let index):
             selected = index
             titles.space = "次候補"
         }
         if !wordList.isHidden { hint = "登録した単語" }
         candidateBar.show(engine.candidates, selected: selected, hint: hint, accessory: accessory(for: engine))
-        pad.setTitles([.space: titles.space, .enter: titles.enter])
+        pad.setTitles([.space: titles.space, .enter: titles.enter, .startConversion: titles.start])
         pad.isConversionActive = settings.mode == .skk && phase != .idle
     }
 
@@ -238,8 +246,12 @@ final class KeyboardViewController: UIInputViewController {
             }
         case .switchFace(let next):
             apply(engine.commitComposition())
+            engine.endKatakana()
             face = next
             shift = .off
+            reloadLayout()
+        case .toggleKatakana:
+            apply(engine.toggleKatakana())
             reloadLayout()
         case .shift:
             let isDoubleTap = Date.now.timeIntervalSince(lastShiftTap) < 0.35

@@ -1,3 +1,5 @@
+import Foundation
+
 /// 「小゛゜」キーによる直前の文字の変形。押すたびに組の中を巡回する。
 public enum KanaTransform {
     private static let cycles = [
@@ -20,5 +22,14 @@ public enum KanaTransform {
         return table
     }()
 
-    public static func next(after character: Character) -> Character? { next[character] }
+    /// カタカナは、カタカナのまま変形する。
+    public static func next(after character: Character) -> Character? {
+        if let hiragana = next[character] { return hiragana }
+        let hiragana = String(character).applyingTransform(.hiraganaToKatakana, reverse: true)
+        return hiragana?.first.flatMap { next[$0] }.flatMap { String($0).katakana.first }
+    }
+}
+
+extension String {
+    var katakana: String { applyingTransform(.hiraganaToKatakana, reverse: false) ?? self }
 }

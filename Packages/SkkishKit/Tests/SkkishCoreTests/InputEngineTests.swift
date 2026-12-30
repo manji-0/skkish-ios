@@ -76,14 +76,39 @@ private final class Editor {
         #expect(editor.document == "これは感じです")
     }
 
-    @Test func spaceWhileComposingKeepsTheReading() {
+    @Test func spaceSelectsCandidatesAndTheNextKanaCommits() {
         editor.send(.startConversion)
-        editor.kana("ほん")
+        editor.kana("かんじ")
         editor.send(.space("　"))
-        #expect(editor.marked == "ほん")
+        #expect(editor.marked == "漢字")
+        editor.send(.space("　"))
+        #expect(editor.marked == "感じ")
         #expect(editor.document.isEmpty)
         editor.kana("を")
-        #expect(editor.engine.phase == .composing(Reading(stem: "ほんを")))
+        #expect(editor.document == "感じを")
+        #expect(editor.converter.committed == ["感じ"])
+        #expect(editor.engine.phase == .idle)
+
+        // 候補の選択中に変換を始めると、選んでいた候補を確定して新しい読みになる。
+        editor.send(.startConversion, .kana("ほん"), .space("　"), .startConversion, .kana("か"))
+        #expect(editor.document == "感じを本")
+        #expect(editor.engine.phase == .composing(Reading(stem: "か")))
+    }
+
+    /// 大文字は、上フリックで変換を始める文字。
+    @Test(arguments: [
+        ("Kanji", Reading(stem: "かんじ")), ("OkuRi", Reading(stem: "おく", okuri: "り")),
+        ("ITta", Reading(stem: "い", okuri: "った")), ("ShinJi", Reading(stem: "しん", okuri: "じ")),
+        ("OmoU", Reading(stem: "おも", okuri: "う")),
+    ])
+    func flickedRomajiStartsConversionAndOkurigana(typed: String, expected: Reading) {
+        editor.romaji("wo")
+        for character in typed {
+            let letter = Character(character.lowercased())
+            editor.send(character.isUppercase ? .startConversionWithRomaji(letter) : .romaji(letter))
+        }
+        #expect(editor.document == "を")
+        #expect(editor.engine.phase == .composing(expected))
     }
 
     @Test func okuriganaCanBeRestartedAfterDeletingIt() {
@@ -329,5 +354,65 @@ private final class Editor {
         var converter = RomajiConverter()
         let output = romaji.map { converter.input($0) }.joined() + converter.finish()
         #expect(output == kana)
+    }
+}
+
+@Suite struct KatakanaModeTests {
+    private func toggle(_ editor: Editor) { editor.apply(editor.engine.toggleKatakana()) }
+
+    @Test(arguments: ConversionMode.allCases)
+    func kanaIsInsertedInKatakana(mode: ConversionMode) {
+        let editor = Editor(mode)
+        toggle(editor)
+        editor.kana("かう")
+        editor.send(.transformKana, .transformKana, .kana("ー"), .text("、"))
+        #expect(editor.document == "カヴー、")
+        #expect(editor.marked == "")
+        toggle(editor)
+        #expect(!editor.engine.isKatakana)
+    }
+
+    @Test func romajiIsInsertedInKatakana() {
+        let editor = Editor(.skk)
+        toggle(editor)
+        editor.romaji("kyatto")
+        #expect(editor.document == "キャット")
+        editor.romaji("n")
+        toggle(editor)
+        editor.romaji("ka")
+        #expect(editor.document == "キャットンか")
+    }
+
+    @Test func conversionStillWorksInKatakanaMode() {
+        let editor = Editor(.skk)
+        toggle(editor)
+        editor.send(.startConversion)
+        editor.kana("かんじ")
+        #expect(editor.marked == "かんじ")
+        editor.select("漢字")
+        editor.send(.startConversion)
+        editor.kana("ほん")
+        editor.send(.enter)
+        #expect(editor.document == "漢字ホン")
+    }
+
+    @Test(arguments: ConversionMode.allCases)
+    func togglingWhileComposingCommitsTheReadingInKatakana(mode: ConversionMode) {
+        let editor = Editor(mode)
+        editor.send(.startConversion)
+        editor.kana("かんじ")
+        toggle(editor)
+        #expect(editor.document == "カンジ")
+        #expect(editor.marked == "")
+        #expect(editor.engine.phase == .idle)
+        #expect(!editor.engine.isKatakana)
+    }
+
+    @Test func togglingRightAfterStartingConversionEntersTheMode() {
+        let editor = Editor(.skk)
+        editor.send(.startConversion)
+        toggle(editor)
+        #expect(editor.engine.isKatakana)
+        #expect(editor.engine.phase == .idle)
     }
 }

@@ -54,7 +54,8 @@ import Testing
                 #expect(commands.contains(.switchFace(face)) == (face != context.face), "\(context)")
             }
             let startsConversion = context.settings.mode == .skk && context.face == .japanese
-            #expect(layout.keys.filter(\.startsConversion).map(\.role) == (startsConversion ? [.space] : []), "\(context)")
+            #expect(commands.contains(.input(.startConversion)) == startsConversion, "\(context)")
+            #expect(commands.contains(.toggleKatakana) == (context.face == .japanese), "\(context)")
         }
     }
 
@@ -91,6 +92,9 @@ import Testing
         #expect(String(letters.sorted()) == "abcdefghijklmnopqrstuvwxyz")
         let rows = (0..<3).map { y in layout.keys.filter { $0.y == Double(y) }.map(\.tap.label).joined() }
         #expect(rows == ["qlu、。fwryp", "eiaoーktnsh", "zxcv・gdmjb"])
+        #expect(layout.keys.first { $0.tap.label == "k" }?.flicks[.up]?.command == .input(.startConversionWithRomaji("k")))
+        let standard = KeyLayout(LayoutContext(settings: .init(mode: .standard, japaneseLayout: .onishiRomaji)))
+        #expect(standard.keys.first { $0.tap.label == "k" }?.flicks[.up]?.command == .input(.text("K")))
     }
 
     @Test func flickFacesHaveSeparateCursorKeys() {

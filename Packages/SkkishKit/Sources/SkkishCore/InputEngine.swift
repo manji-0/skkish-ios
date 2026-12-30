@@ -77,6 +77,8 @@ public enum InputAction: Hashable, Sendable {
     case text(String)
     case transformKana
     case startConversion
+    /// SKKで大文字を打ったときのように、変換または送り仮名を始めて、その最初の文字を打つ。
+    case startConversionWithRomaji(Character)
     case space(String)
     case enter
     case backspace
@@ -93,7 +95,7 @@ public enum DocumentEdit: Equatable, Sendable {
 
 /// キー入力を文書への編集に変える状態機械。
 /// SKKモードでは、待機中のかなを直接確定し、変換は候補を選んだときだけ確定する。
-/// 通常変換モードでは、かなをすべて変換の対象にし、空白キーでも候補を選べる。
+/// 通常変換モードでは、かなをすべて変換の対象にする。
 public final class InputEngine {
     public enum Phase: Equatable, Sendable {
         case idle
@@ -107,6 +109,8 @@ public final class InputEngine {
     /// 単語登録中は、確定した文字列を文書ではなくここに集める。
     public private(set) var registration: WordRegistration?
     public let mode: ConversionMode
+    /// 打ったかなを、どの変換モードでもカタカナで直接確定する。SKKモードの変換開始は使える。
+    public private(set) var isKatakana = false
 
     private let converter: any KanaKanjiConverting
     private var romaji = RomajiConverter()
@@ -126,16 +130,16 @@ public final class InputEngine {
             case .kana(let kana):
                 enter(romaji.finish() + kana)
             case .romaji(let character):
-                commitSelection()
-                let kana = romaji.input(character)
-                if !kana.isEmpty { enter(kana) }
-                updateCandidates()
+                enterRomaji(character)
             case .text(let text):
                 enterText(romaji.finish(), then: text)
             case .transformKana:
                 transform(contextBefore: contextBefore)
             case .startConversion:
                 startConversion()
+            case .startConversionWithRomaji(let character):
+                startConversion()
+                enterRomaji(character)
             case .space(let space):
                 self.space(space)
             case .enter:
@@ -171,6 +175,22 @@ public final class InputEngine {
         }
     }
 
+    /// 読みの入力中なら、読みをカタカナで確定する。そうでなければ、カナモードを切り替える。
+    public func toggleKatakana() -> [DocumentEdit] {
+        perform {
+            flushIntoPhase()
+            switch phase {
+            case .composing(let reading) where !reading.kana.isEmpty, .selecting(let reading, _):
+                commitAsKatakana(reading)
+            case .idle, .composing:
+                setIdle()
+                isKatakana.toggle()
+            }
+        }
+    }
+
+    public func endKatakana() { isKatakana = false }
+
     /// 変換中の内容を確定する。単語登録は続ける。
     public func commitComposition() -> [DocumentEdit] {
         perform { finishComposition() }
@@ -201,11 +221,18 @@ public final class InputEngine {
         switch phase {
         case .composing(let reading):
             compose(reading.appending(text))
-        case .idle where mode == .standard:
+        case .idle where mode == .standard && !isKatakana:
             compose(Reading(stem: text))
         case .idle, .selecting:
-            insert(text)
+            insertKana(text)
         }
+    }
+
+    private func enterRomaji(_ character: Character) {
+        commitSelection()
+        let kana = romaji.input(character)
+        if !kana.isEmpty { enter(kana) }
+        updateCandidates()
     }
 
     private func enterText(_ kana: String, then text: String) {
@@ -254,8 +281,7 @@ public final class InputEngine {
         flushIntoPhase()
         switch phase {
         case .composing(let reading) where !reading.kana.isEmpty:
-            // SKKモードの空白キーは変換開始を兼ねる。滑らせ損ねたタップで読みを失わないよう、何もしない。
-            if mode == .standard, !candidates.isEmpty { phase = .selecting(reading, index: 0) }
+            if !candidates.isEmpty { phase = .selecting(reading, index: 0) }
         case .selecting(let reading, let index):
             phase = .selecting(reading, index: (index + 1) % candidates.count)
         case .idle, .composing:
@@ -342,10 +368,21 @@ public final class InputEngine {
         if rest.isEmpty { setIdle() } else { compose(Reading(stem: rest)) }
     }
 
+    private func commitAsKatakana(_ reading: Reading) {
+        let katakana = reading.kana.katakana
+        if let candidate = candidates.first(where: { $0.text == katakana && $0.consumed == reading.kana.count }) {
+            // 候補から選んだときと同じように学習させる。
+            commit(candidate, of: reading)
+        } else {
+            insert(katakana)
+            setIdle()
+        }
+    }
+
     private func finishComposition() {
         flushIntoPhase()
         commitSelection()
-        if case .composing(let reading) = phase { insert(reading.kana) }
+        if case .composing(let reading) = phase { insertKana(reading.kana) }
         setIdle()
     }
 
@@ -372,6 +409,8 @@ public final class InputEngine {
         guard !text.isEmpty else { return }
         if registration != nil { registration?.word += text } else { edits.append(.insert(text)) }
     }
+
+    private func insertKana(_ kana: String) { insert(isKatakana ? kana.katakana : kana) }
 
     private func deleteBackward() {
         if registration != nil { _ = registration?.word.popLast() } else { edits.append(.deleteBackward) }

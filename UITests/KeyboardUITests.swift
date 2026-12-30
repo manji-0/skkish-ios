@@ -65,15 +65,6 @@ final class KeyboardUITests: XCTestCase {
         start.press(forDuration: 0.02, thenDragTo: start.withOffset(CGVector(dx: dx * 45, dy: dy * 45)))
     }
 
-    /// 空白キーから指を離さずに目的のキーまで滑らせる。
-    private func slideFromSpace(to label: String) {
-        let center = CGVector(dx: 0.5, dy: 0.5)
-        key("空白").coordinate(withNormalizedOffset: center).press(
-            forDuration: 0.05, thenDragTo: key(label).coordinate(withNormalizedOffset: center),
-            withVelocity: 700, thenHoldForDuration: 0.1
-        )
-    }
-
     private func expectText(_ expected: String, line: UInt = #line) {
         let matches = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: field)
         _ = XCTWaiter.wait(for: [matches], timeout: 5)
@@ -87,7 +78,7 @@ final class KeyboardUITests: XCTestCase {
         add(attachment)
     }
 
-    func testSKKModeConvertsOnlyAfterSlidingFromSpace() {
+    func testSKKModeConvertsOnlyAfterStartKey() {
         choose("通常フリック", "変換開始から入力した文字だけ", "大西配列キーボード", "ダイアラ")
         tap("か", "な")
         expectText("かな")
@@ -97,7 +88,7 @@ final class KeyboardUITests: XCTestCase {
         tap("は", "小゛゜")
         expectText("かなば")
 
-        slideFromSpace(to: "か")
+        tap("▽変換", "か")
         flick("わ", dy: -1)
         flick("さ", dx: -1)
         tap("小゛゜")
@@ -113,8 +104,8 @@ final class KeyboardUITests: XCTestCase {
         tap("⌫", "◀", "⌫", "▶", "▶", "⌫", "⌫")
         expectText("かなば漢")
 
-        slideFromSpace(to: "か")
-        slideFromSpace(to: "わ")
+        tap("▽変換", "か")
+        tap("▽変換", "わ")
         XCTAssertTrue(candidate("変わ").waitForExistence(timeout: 10))
         capture("skk-okuri")
         candidate("変わ").tap()
@@ -123,16 +114,16 @@ final class KeyboardUITests: XCTestCase {
         tap("空白")
         expectText("かなば漢変わ　")
 
-        // 「た」を通って機能キーまで一息に払うと、「た」の左フリックになる。
-        slideFromSpace(to: "123")
+        tap("▽変換")
+        flick("た", dx: -1)
         tap("か")
         XCTAssertTrue(candidate("地下").waitForExistence(timeout: 10))
-        candidate("地下").tap()
+        tap("空白", "改行")
         expectText("かなば漢変わ　地下")
         tap("⌫", "⌫")
 
         // SKK-JISYO.Lにはなく、同梱した用語の辞書だけにある語。
-        slideFromSpace(to: "や")
+        tap("▽変換", "や")
         tap("さ", "小゛゜")
         XCTAssertTrue(candidate("や座").waitForExistence(timeout: 10))
         candidate("や座").tap()
@@ -140,8 +131,9 @@ final class KeyboardUITests: XCTestCase {
         tap("⌫", "⌫")
 
         // 変換中に数字モードへ移ると、読みはかなのまま確定し、数字は常にそのまま入る。
-        slideFromSpace(to: "か")
-        tap("123", "5", "#", "空白")
+        tap("▽変換", "か")
+        flick("ABC", dy: -1)
+        tap("5", "#", "空白")
         XCTAssertGreaterThan(key("4").frame.minY, key("1").frame.minY)
         capture("dialer")
         expectText("かなば漢変わ　か5# ")
@@ -158,7 +150,7 @@ final class KeyboardUITests: XCTestCase {
         XCTAssertTrue(memo.waitForExistence(timeout: 30), app.debugDescription)
         memo.tap()
         switchToSkkish()
-        slideFromSpace(to: "か")
+        tap("▽変換", "か")
         flick("わ", dy: -1)
         flick("さ", dx: -1)
         tap("小゛゜")
@@ -174,6 +166,28 @@ final class KeyboardUITests: XCTestCase {
         XCTAssertEqual(memo.value as? String, "漢字や")
     }
 
+    func testKatakanaMode() {
+        choose("通常フリック", "変換開始から入力した文字だけ")
+        flick("ABC", dy: 1)
+        tap("カ", "小゛゜", "タ")
+        capture("katakana")
+        // 変換は、カナモードでも同じように使える。
+        tap("▽変換", "カ")
+        flick("ワ", dy: -1)
+        flick("サ", dx: -1)
+        tap("小゛゜")
+        XCTAssertTrue(candidate("漢字").waitForExistence(timeout: 10))
+        candidate("漢字").tap()
+        flick("ABC", dy: 1)
+        tap("か")
+        // 読みの入力中にフリックすると、読みをカタカナで確定する。
+        tap("▽変換", "な")
+        tap("た")
+        flick("ABC", dy: 1)
+        tap("か", "ABC", "あいう", "か")
+        expectText("ガタ漢字かナタかか")
+    }
+
     func testStandardModeConvertsEverything() {
         choose("通常フリック", "入力した文字すべて")
         tap("わ", "た")
@@ -184,6 +198,8 @@ final class KeyboardUITests: XCTestCase {
         capture("standard-selecting")
         tap("改行")
         expectText("私")
+        tap("カナ", "ワ")
+        expectText("私ワ")
     }
 
     func testOnishiAlphabetIsDefaultAndTypes() {
@@ -215,21 +231,31 @@ final class KeyboardUITests: XCTestCase {
         choose("大西配列キーボード（ローマ字入力）", "変換開始から入力した文字だけ")
         tap("k", "a")
         expectText("か")
-        slideFromSpace(to: "h")
+        tap("▽変換", "h")
         tap("o", "n")
         XCTAssertTrue(candidate("本").waitForExistence(timeout: 10))
         capture("onishi-romaji")
         candidate("本").tap()
         tap("d", "e", "s", "u", "。")
         expectText("か本です。")
+
+        // 文字の上フリックで、その文字から変換と送り仮名が始まる。
+        flick("k", dy: -1)
+        tap("a")
+        flick("w", dy: -1)
+        tap("a")
+        XCTAssertTrue(candidate("変わ").waitForExistence(timeout: 10))
+        capture("onishi-okuri")
+        candidate("変わ").tap()
+        expectText("か本です。変わ")
     }
 
     func testRegistersAWordInPlace() {
         choose("通常フリック", "変換開始から入力した文字だけ", "大西配列キーボード", "ダイアラ")
-        slideFromSpace(to: "な")
+        tap("▽変換", "な")
         tap("ら", "ま")
         app.descendants(matching: .any)["register-word"].firstMatch.tap()
-        slideFromSpace(to: "か")
+        tap("▽変換", "か")
         flick("わ", dy: -1)
         flick("さ", dx: -1)
         tap("小゛゜")
@@ -244,7 +270,7 @@ final class KeyboardUITests: XCTestCase {
         expectText("漢字x7")
 
         tap("あいう")
-        slideFromSpace(to: "な")
+        tap("▽変換", "な")
         tap("ら", "ま")
         XCTAssertTrue(candidate("漢字x7").waitForExistence(timeout: 10))
         capture("registered")
@@ -263,7 +289,7 @@ final class KeyboardUITests: XCTestCase {
         confirm.tap()
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))
         app.descendants(matching: .any)["close-word-list"].firstMatch.tap()
-        slideFromSpace(to: "な")
+        tap("▽変換", "な")
         tap("ら", "ま")
         XCTAssertTrue(candidate("慣らま").waitForExistence(timeout: 5))
         XCTAssertFalse(candidate("漢字x7").exists)
@@ -271,7 +297,8 @@ final class KeyboardUITests: XCTestCase {
 
     func testNumberKeyboard() {
         choose("専用キーボード")
-        tap("123", "1", "2", ":", "3", "0")
+        flick("ABC", dy: -1)
+        tap("1", "2", ":", "3", "0")
         flick("(", dy: 1)
         capture("number-keyboard")
         expectText("12:30[")

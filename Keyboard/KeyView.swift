@@ -17,14 +17,17 @@ final class KeyView: UIView {
         title = key.tap.label
         // かな面は規則的なので、中央の文字だけを見せる。
         let isRegularKana = if case .input(.kana) = key.tap.command { key.flicks.count == 4 } else { false }
-        let showsHints = key.role != .space && key.role != .function && !isRegularKana
-        // 大文字は言うまでもないので、記号だけを見せる。
-        let visible = key.flicks.filter { form == .flick || $0.value.label != key.tap.label.uppercased() }
+        let isCursor = if case .input(.cursor) = key.tap.command { true } else { false }
+        let showsHints = key.role != .space && !isCursor && !isRegularKana
+        // 大文字と変換開始はどの文字のキーでも同じなので、記号だけを見せる。
+        let visible = key.flicks.filter {
+            if case .input(.startConversionWithRomaji) = $0.value.command { return false }
+            return form == .flick || $0.value.label != key.tap.label.uppercased()
+        }
         hints = showsHints ? visible.mapValues { option in
             let hint = UILabel()
             hint.text = option.label
             hint.font = .systemFont(ofSize: form == .pc ? 9 : 11)
-            hint.textColor = .secondaryLabel
             hint.textAlignment = .center
             return hint
         } : [:]
@@ -74,6 +77,7 @@ final class KeyView: UIView {
         let pressed: UIColor = key.role == .character ? .functionKey : .characterKey
         face.backgroundColor = isActive ? .systemBlue : (isPressed ? pressed : normal)
         label.textColor = isActive ? .white : .label
+        hints.values.forEach { $0.textColor = isActive ? .white : .secondaryLabel }
     }
 
     private static func spokenName(of key: Key) -> String {
@@ -81,6 +85,7 @@ final class KeyView: UIView {
         case .backspace: "削除"
         case .shift: "シフト"
         case .nextKeyboard: "次のキーボード"
+        case .startConversion: "変換開始"
         case .character, .function, .space, .enter: key.tap.label
         }
     }

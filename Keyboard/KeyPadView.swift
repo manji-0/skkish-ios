@@ -9,12 +9,12 @@ final class KeyPadView: UIView {
     /// 長押しでキーボード一覧を出すために、実際の`UIButton`が要る。
     let nextKeyboardButton = UIButton()
     var isConversionActive = false {
-        didSet { keyViews.first { $0.key.startsConversion }?.isActive = isConversionActive }
+        didSet { keyView(.startConversion)?.isActive = isConversionActive }
     }
 
     private var layout: KeyLayout?
     private var keyViews: [KeyView] = []
-    private var tracker = PressTracker<UITouch>(keys: [], frames: [], form: .flick)
+    private var tracker = PressTracker<UITouch>(keys: [], frames: [])
     private var repeating: (touch: UITouch, task: Task<Void, Never>)?
     private let bubble = UILabel()
 
@@ -38,15 +38,14 @@ final class KeyPadView: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func show(_ layout: KeyLayout, isShiftLocked: Bool) {
+    func show(_ layout: KeyLayout, isShiftLocked: Bool, isKatakana: Bool) {
         if layout != self.layout {
             self.layout = layout
             keyViews.forEach { $0.removeFromSuperview() }
             keyViews = layout.keys.map { KeyView(key: $0, form: layout.form) }
             for view in keyViews {
-                // VoiceOverでは指を滑らせる操作ができないので、同じことをアクションでできるようにする。
-                let start = view.key.startsConversion ? [KeyOption("変換開始", .input(.startConversion))] : []
-                view.accessibilityCustomActions = (start + view.key.flicks.values).map { option in
+                // VoiceOverではフリックできないので、同じことをアクションでできるようにする。
+                view.accessibilityCustomActions = view.key.flicks.values.map { option in
                     UIAccessibilityCustomAction(name: option.label) { [weak self] _ in
                         self?.onCommand?(option.command)
                         return true
@@ -58,6 +57,9 @@ final class KeyPadView: UIView {
             layoutIfNeeded()
         }
         keyView(.shift)?.isActive = isShiftLocked
+        keyViews.first { view in
+            ([view.key.tap] + view.key.flicks.values).contains { $0.command == .toggleKatakana }
+        }?.isActive = isKatakana
     }
 
     func setTitles(_ titles: [Key.Role: String]) {
@@ -104,24 +106,22 @@ final class KeyPadView: UIView {
     }
 
     private func press(_ touch: UITouch) {
-        let commands = tracker.began(touch, at: touch.location(in: self), time: touch.timestamp)
+        let commands = tracker.began(touch, at: touch.location(in: self))
         commands.forEach { onCommand?($0) }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches {
-            for sample in event?.coalescedTouches(for: touch) ?? [touch] {
-                tracker.moved(touch, to: sample.location(in: self), time: sample.timestamp)
-            }
+            tracker.moved(touch, to: touch.location(in: self))
             showSelection(for: touch)
         }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches {
-            let commands = tracker.ended(touch)
+            let command = tracker.ended(touch)
             showSelection(for: nil)
-            commands.forEach { onCommand?($0) }
+            if let command { onCommand?(command) }
             if repeating?.touch == touch { stopRepeating() }
         }
     }
@@ -132,7 +132,7 @@ final class KeyPadView: UIView {
 
     private func cancelPresses() {
         if let layout {
-            tracker = PressTracker(keys: layout.keys, frames: keyViews.map(\.frame), form: layout.form)
+            tracker = PressTracker(keys: layout.keys, frames: keyViews.map(\.frame))
         }
         stopRepeating()
         showSelection(for: nil)
@@ -152,7 +152,7 @@ final class KeyPadView: UIView {
             try? await Task.sleep(for: .milliseconds(450))
             while !Task.isCancelled {
                 guard let self else { return }
-                tracker.repeated(touch).forEach { self.onCommand?($0) }
+                if let command = tracker.repeated(touch) { onCommand?(command) }
                 try? await Task.sleep(for: .milliseconds(80))
             }
         })
@@ -169,7 +169,7 @@ final class KeyPadView: UIView {
         }
         let key = keyViews[selection.key].frame
         let size = CGSize(width: max(48, min(key.width, 72)), height: 48)
-        bubble.text = (selection.startsConversion ? "▽" : "") + selection.option.label
+        bubble.text = selection.option.label
         bubble.frame = CGRect(
             x: min(max(key.midX - size.width / 2, 0), bounds.width - size.width),
             y: max(key.minY - size.height, -CandidateBar.height), width: size.width, height: size.height
