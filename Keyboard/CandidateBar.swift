@@ -5,14 +5,43 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
     static let height: CGFloat = 44
 
     var onSelect: ((Int) -> Void)?
-    var onRegister: (() -> Void)?
+    var onAccessory: ((Accessory) -> Void)?
+
+    /// 右端に固定するボタン。
+    enum Accessory {
+        case register, openWordList, closeWordList
+
+        var title: String {
+            switch self {
+            case .register: "＋登録"
+            case .openWordList: "登録語"
+            case .closeWordList: "閉じる"
+            }
+        }
+        var spokenName: String {
+            switch self {
+            case .register: "単語を登録"
+            case .openWordList: "登録した単語の一覧"
+            case .closeWordList: "一覧を閉じる"
+            }
+        }
+        var identifier: String {
+            switch self {
+            case .register: "register-word"
+            case .openWordList: "open-word-list"
+            case .closeWordList: "close-word-list"
+            }
+        }
+    }
+
+    private var accessory: Accessory?
 
     private var candidates: [ConversionCandidate] = []
     private var selected: Int?
     private let hintLabel = UILabel()
     private let collection: UICollectionView
-    private let registerButton = UIButton(type: .system)
-    private static let registerWidth: CGFloat = 68
+    private let accessoryButton = UIButton(type: .system)
+    private static let accessoryWidth: CGFloat = 68
 
     override init(frame: CGRect) {
         let layout = UICollectionViewFlowLayout()
@@ -33,14 +62,15 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
         collection.register(CandidateCell.self, forCellWithReuseIdentifier: "candidate")
         hintLabel.font = .systemFont(ofSize: 14)
         hintLabel.textColor = .secondaryLabel
-        registerButton.setTitle("＋登録", for: .normal)
-        registerButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
-        registerButton.accessibilityLabel = "単語を登録"
-        registerButton.accessibilityIdentifier = "register-word"
-        registerButton.addAction(UIAction { [weak self] _ in self?.onRegister?() }, for: .touchUpInside)
+        accessoryButton.isHidden = true
+        accessoryButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
+        accessoryButton.addAction(UIAction { [weak self] _ in
+            guard let self, let accessory else { return }
+            onAccessory?(accessory)
+        }, for: .touchUpInside)
         addSubview(collection)
         addSubview(hintLabel)
-        addSubview(registerButton)
+        addSubview(accessoryButton)
     }
 
     @available(*, unavailable)
@@ -48,17 +78,21 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        // 候補が多くてもすぐ押せるように、登録ボタンは右端に固定する。
-        let (button, list) = bounds.divided(atDistance: registerButton.isHidden ? 0 : Self.registerWidth, from: .maxXEdge)
-        registerButton.frame = button
+        // 候補が多くてもすぐ押せるように、ボタンは右端に固定する。
+        let (button, list) = bounds.divided(atDistance: accessoryButton.isHidden ? 0 : Self.accessoryWidth, from: .maxXEdge)
+        accessoryButton.frame = button
         collection.frame = list
-        hintLabel.frame = bounds.insetBy(dx: 14, dy: 0)
+        hintLabel.frame = list.insetBy(dx: 14, dy: 0)
     }
 
-    func show(_ candidates: [ConversionCandidate], selected: Int?, hint: String, canRegister: Bool) {
+    func show(_ candidates: [ConversionCandidate], selected: Int?, hint: String, accessory: Accessory?) {
         hintLabel.text = hint
-        if registerButton.isHidden == canRegister {
-            registerButton.isHidden = !canRegister
+        if accessory != self.accessory {
+            self.accessory = accessory
+            accessoryButton.isHidden = accessory == nil
+            accessoryButton.setTitle(accessory?.title, for: .normal)
+            accessoryButton.accessibilityLabel = accessory?.spokenName
+            accessoryButton.accessibilityIdentifier = accessory?.identifier
             setNeedsLayout()
         }
         let isSameList = candidates == self.candidates

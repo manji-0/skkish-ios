@@ -234,6 +234,23 @@ final class KeyboardUITests: XCTestCase {
         capture("registered")
         candidate("漢字x7").tap()
         expectText("漢字x7漢字x7")
+
+        app.descendants(matching: .any)["open-word-list"].firstMatch.tap()
+        let row = app.descendants(matching: .any)["word-漢字x7"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription)
+        capture("word-list")
+        // 行の左端の削除の印を押してから、右端に出る「削除」を押す。
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 24, dy: 0)).tap()
+        let confirm = app.buttons.matching(NSPredicate(format: "label == '削除'")).firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), app.debugDescription)
+        capture("word-delete")
+        confirm.tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+        app.descendants(matching: .any)["close-word-list"].firstMatch.tap()
+        slideFromSpace(to: "な")
+        tap("ら", "ま")
+        XCTAssertTrue(candidate("慣らま").waitForExistence(timeout: 5))
+        XCTAssertFalse(candidate("漢字x7").exists)
     }
 
     func testNumberKeyboard() {

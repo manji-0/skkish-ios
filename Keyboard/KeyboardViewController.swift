@@ -19,6 +19,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private let candidateBar = CandidateBar()
     private let pad = KeyPadView()
+    private let wordList = WordListView()
     private var heightConstraint: NSLayoutConstraint?
     private var markedTextCheck: Task<Void, Never>?
 
@@ -30,11 +31,13 @@ final class KeyboardViewController: UIInputViewController {
             guard let self, let engine else { return }
             apply(engine.selectCandidate(at: index))
         }
-        candidateBar.onRegister = { [weak self] in
-            guard let self, let engine else { return }
-            apply(engine.startRegistration())
+        candidateBar.onAccessory = { [weak self] in self?.perform($0) }
+        wordList.isHidden = true
+        wordList.onDelete = { [weak self] word in
+            (self?.converter as? SKKConverter)?.remove(word)
+            self?.saveLearning()
         }
-        for subview in [candidateBar, pad] {
+        for subview in [candidateBar, pad, wordList] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(subview)
         }
@@ -51,6 +54,10 @@ final class KeyboardViewController: UIInputViewController {
             pad.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             pad.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             pad.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            wordList.topAnchor.constraint(equalTo: pad.topAnchor),
+            wordList.leadingAnchor.constraint(equalTo: pad.leadingAnchor),
+            wordList.trailingAnchor.constraint(equalTo: pad.trailingAnchor),
+            wordList.bottomAnchor.constraint(equalTo: pad.bottomAnchor),
         ])
     }
 
@@ -62,6 +69,7 @@ final class KeyboardViewController: UIInputViewController {
             makeEngine()
         }
         reloadDictionaries()
+        setWordListVisible(false)
         reloadLayout()
     }
 
@@ -170,9 +178,23 @@ final class KeyboardViewController: UIInputViewController {
             selected = index
             titles.space = "次候補"
         }
-        candidateBar.show(engine.candidates, selected: selected, hint: hint, canRegister: engine.canRegisterWord)
+        if !wordList.isHidden { hint = "登録した単語" }
+        candidateBar.show(engine.candidates, selected: selected, hint: hint, accessory: accessory(for: engine))
         pad.setTitles([.space: titles.space, .enter: titles.enter])
         pad.isConversionActive = settings.mode == .skk && phase != .idle
+    }
+
+    private func accessory(for engine: InputEngine) -> CandidateBar.Accessory? {
+        if !wordList.isHidden { return .closeWordList }
+        if engine.canRegisterWord { return .register }
+        let isWaiting = engine.phase == .idle && engine.registration == nil && engine.markedText.isEmpty
+        return isWaiting && layoutContext.startsConversion ? .openWordList : nil
+    }
+
+    private func setWordListVisible(_ isVisible: Bool) {
+        if isVisible, let converter = converter as? SKKConverter { wordList.show(converter.registeredWords) }
+        wordList.isHidden = !isVisible
+        pad.isHidden = isVisible
     }
 
     private var returnKeyTitle: String {
@@ -212,6 +234,17 @@ final class KeyboardViewController: UIInputViewController {
             reloadLayout()
         case .nextKeyboard:
             advanceToNextInputMode()
+        }
+    }
+
+    private func perform(_ accessory: CandidateBar.Accessory) {
+        guard let engine else { return }
+        switch accessory {
+        case .register:
+            apply(engine.startRegistration())
+        case .openWordList, .closeWordList:
+            setWordListVisible(accessory == .openWordList)
+            refreshState()
         }
     }
 

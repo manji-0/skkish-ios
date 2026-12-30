@@ -1,15 +1,39 @@
 import Foundation
 
+/// SKK辞書にはなく、利用者が登録した単語。
+public struct RegisteredWord: Hashable, Sendable {
+    let key: String
+    let section: SKKDictionary.Section
+    let word: String
+
+    /// 送り仮名が付く語は、付く位置を「〜」で示す。
+    public var displayWord: String { section == .okuri ? word + "〜" : word }
+    /// 送りあり見出しの末尾の子音は見せない。
+    public var displayReading: String { section == .okuri ? key.dropLast() + "〜" : key }
+}
+
 /// 確定した候補を見出しごとに新しい順で覚える個人辞書。
 ///
 /// アプリごとに別のキーボードが同じファイルを使うので、メモリの内容で上書きせず、
-/// 保存のたびにファイルを読み直して、まだ保存していない分だけを加える。
+/// 保存のたびにファイルを読み直して、まだ保存していない変更だけを加える。
 public struct SKKUserDictionary {
     private typealias Words = [String: [String]]
 
+    private struct Change {
+        let name: String
+        let word: String
+        let isRemoval: Bool
+
+        func apply(to words: inout Words) {
+            let others = (words[name] ?? []).filter { $0 != word }
+            let changed = isRemoval ? others : [word] + others
+            words[name] = changed.isEmpty ? nil : changed
+        }
+    }
+
     private let url: URL
     private var words: Words = [:]
-    private var unsaved: [(name: String, word: String)] = []
+    private var unsaved: [Change] = []
 
     public init(url: URL) {
         self.url = url
@@ -23,8 +47,24 @@ public struct SKKUserDictionary {
     mutating func learn(_ word: String, for key: String, in section: SKKDictionary.Section) {
         let name = String(section.rawValue) + key
         guard words[name]?.first != word else { return }
-        Self.add(word, to: name, in: &words)
-        unsaved.append((name, word))
+        change(Change(name: name, word: word, isRemoval: false))
+    }
+
+    mutating func remove(_ word: RegisteredWord) {
+        change(Change(name: String(word.section.rawValue) + word.key, word: word.word, isRemoval: true))
+    }
+
+    /// 学習した候補も含む、覚えているすべての語。
+    var all: [RegisteredWord] {
+        words.flatMap { name, words -> [RegisteredWord] in
+            guard let section = name.first.flatMap(SKKDictionary.Section.init(rawValue:)) else { return [] }
+            return words.map { RegisteredWord(key: String(name.dropFirst()), section: section, word: $0) }
+        }
+    }
+
+    private mutating func change(_ change: Change) {
+        change.apply(to: &words)
+        unsaved.append(change)
     }
 
     /// ほかのキーボードが保存した内容を取り込む。読めなければいまの内容を使い続ける。
@@ -50,11 +90,7 @@ public struct SKKUserDictionary {
     }
 
     private func merged(into stored: Words) -> Words {
-        unsaved.reduce(into: stored) { Self.add($1.word, to: $1.name, in: &$0) }
-    }
-
-    private static func add(_ word: String, to name: String, in words: inout Words) {
-        words[name] = [word] + (words[name] ?? []).filter { $0 != word }
+        unsaved.reduce(into: stored) { $1.apply(to: &$0) }
     }
 
     private static func read(_ url: URL) throws -> Words {
@@ -163,6 +199,15 @@ public final class SKKConverter: KanaKanjiConverting {
     public func endComposition() { origins = [] }
 
     public func saveLearning() throws { try userDictionary.save() }
+
+    /// 個人辞書のうち、SKK辞書にない語。読みの順に並べる。
+    public var registeredWords: [RegisteredWord] {
+        userDictionary.all.filter { word in
+            !(dictionary?.candidates(for: word.key, in: word.section) ?? []).contains { $0.word == word.word }
+        }.sorted { ($0.key, $0.word) < ($1.key, $1.word) }
+    }
+
+    public func remove(_ word: RegisteredWord) { userDictionary.remove(word) }
 
     public func reloadUserDictionary() { userDictionary.reload() }
 }

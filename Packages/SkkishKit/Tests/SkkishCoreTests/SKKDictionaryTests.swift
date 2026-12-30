@@ -144,6 +144,28 @@ private func makeDictionary() throws -> SKKDictionary {
         #expect(third.candidates(for: Reading(stem: "ほん")).first?.text == "ホン")
     }
 
+    @Test func onlyWordsMissingFromTheDictionaryAreListedAndRemoved() throws {
+        let reading = Reading(stem: "かんじ")
+        let first = try makeConverter()
+        first.didCommit(try #require(first.candidates(for: reading).first { $0.text == "感じ" }))
+        first.register("幹時", for: reading)
+        first.register("ググ", for: Reading(stem: "ぐぐ", okuri: "る"))
+        try first.saveLearning()
+
+        let second = try makeConverter()
+        #expect(second.registeredWords.map(\.displayWord) == ["幹時", "ググ〜"])
+        #expect(second.registeredWords.map(\.displayReading) == ["かんじ", "ぐぐ〜"])
+        second.remove(try #require(second.registeredWords.first))
+        try second.saveLearning()
+        // 先に開いていたキーボードが、別の語を保存しても復活しない。
+        first.register("ホン", for: Reading(stem: "ほん"))
+        try first.saveLearning()
+
+        let third = try makeConverter()
+        #expect(third.registeredWords.map(\.displayWord) == ["ググ〜", "ホン"])
+        #expect(third.candidates(for: reading).map(\.text).prefix(2) == ["感じ", "漢字"])
+    }
+
     @Test func brokenUserDictionaryIsKeptAside() throws {
         let directory = userURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
