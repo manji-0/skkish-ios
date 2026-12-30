@@ -1,0 +1,267 @@
+import OSLog
+import SkkishConversion
+import SkkishCore
+import UIKit
+
+final class KeyboardViewController: UIInputViewController {
+    private enum Shift { case off, once, locked }
+
+    private static let logger = Logger(subsystem: "Skkish", category: "Keyboard")
+
+    private var settings = KeyboardSettings()
+    private var converter: (any KanaKanjiConverting)?
+    private var engine: InputEngine?
+    private var dictionaryDate: Date?
+    private var isDictionaryMissing = false
+    private var face = Face.japanese
+    private var shift = Shift.off
+    private var lastShiftTap = Date.distantPast
+
+    private let candidateBar = CandidateBar()
+    private let pad = KeyPadView()
+    private var heightConstraint: NSLayoutConstraint?
+    private var markedTextCheck: Task<Void, Never>?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        pad.nextKeyboardButton.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
+        pad.onCommand = { [weak self] in self?.perform($0) }
+        candidateBar.onSelect = { [weak self] index in
+            guard let self, let engine else { return }
+            apply(engine.selectCandidate(at: index))
+        }
+        candidateBar.onRegister = { [weak self] in
+            guard let self, let engine else { return }
+            apply(engine.startRegistration())
+        }
+        for subview in [candidateBar, pad] {
+            subview.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(subview)
+        }
+        let height = view.heightAnchor.constraint(equalToConstant: 260)
+        height.priority = .init(999)
+        heightConstraint = height
+        NSLayoutConstraint.activate([
+            height,
+            candidateBar.topAnchor.constraint(equalTo: view.topAnchor),
+            candidateBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            candidateBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            candidateBar.heightAnchor.constraint(equalToConstant: CandidateBar.height),
+            pad.topAnchor.constraint(equalTo: candidateBar.bottomAnchor),
+            pad.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            pad.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            pad.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        let stored = KeyboardSettings(defaults: KeyboardSettings.sharedDefaults())
+        if engine == nil || stored != settings {
+            settings = stored
+            makeEngine()
+        }
+        reloadDictionaries()
+        reloadLayout()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if let engine { apply(engine.commitAll()) }
+        saveLearning()
+    }
+
+    private func saveLearning() {
+        do {
+            try converter?.saveLearning()
+        } catch {
+            Self.logger.error("学習の保存に失敗: \(error)")
+        }
+    }
+
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        reloadLayout()
+    }
+
+    /// 学習データは拡張自身の領域に置くため、フルアクセスは要らない。
+    private func makeEngine() {
+        let directory = URL.applicationSupportDirectory
+        let converter: any KanaKanjiConverting
+        switch settings.mode {
+        case .skk:
+            converter = SKKConverter(
+                dictionary: nil, userDictionary: SKKUserDictionary(url: directory.appending(path: "user-dictionary.json"))
+            )
+            dictionaryDate = nil
+        case .standard:
+            do {
+                converter = try AzooKeyConverter(memoryDirectory: directory.appending(path: "ConversionMemory"))
+            } catch {
+                fatalError("学習データのディレクトリを作成できません: \(error)")
+            }
+        }
+        self.converter = converter
+        engine = InputEngine(mode: settings.mode, converter: converter)
+    }
+
+    /// アプリが入れた辞書と、ほかのアプリで登録した単語を取り込む。
+    private func reloadDictionaries() {
+        guard let converter = converter as? SKKConverter else {
+            isDictionaryMissing = false
+            return
+        }
+        converter.reloadUserDictionary()
+        let store = DictionaryStore.shared()
+        let date = store?.installedDate
+        if date != dictionaryDate {
+            do {
+                converter.dictionary = date == nil ? nil : try store?.load()
+                dictionaryDate = date
+            } catch {
+                converter.dictionary = nil
+                Self.logger.error("辞書を読めません: \(error)")
+            }
+        }
+        isDictionaryMissing = converter.dictionary == nil
+    }
+
+    // MARK: - 表示
+
+    private func reloadLayout() {
+        let isPad = traitCollection.userInterfaceIdiom == .pad && traitCollection.horizontalSizeClass == .regular
+        let layout = KeyLayout(layoutContext)
+        let isFlick = layout.form == .flick
+        let rowHeight: CGFloat = if isPad {
+            isFlick ? 76 : 64
+        } else if traitCollection.verticalSizeClass == .compact {
+            40
+        } else {
+            isFlick ? 64 : 54
+        }
+        let height = CandidateBar.height + rowHeight * CGFloat(layout.rows)
+        if heightConstraint?.constant != height { heightConstraint?.constant = height }
+        pad.show(layout, isShiftLocked: shift == .locked)
+        refreshState()
+    }
+
+    private var layoutContext: LayoutContext {
+        LayoutContext(
+            settings: settings, face: face, isShifted: shift != .off, showsNextKeyboardKey: needsInputModeSwitchKey
+        )
+    }
+
+    private func refreshState() {
+        guard let engine else { return }
+        let phase = engine.phase
+        var selected: Int?
+        var hint = ""
+        var titles = (space: settings.mode == .skk ? "▽送り" : "変換", enter: "確定")
+        switch phase {
+        case .idle:
+            titles = (layoutContext.startsConversion ? "▽空白" : "空白", returnKeyTitle)
+            if let registration = engine.registration {
+                titles.enter = registration.word.isEmpty ? "やめる" : "登録"
+                hint = "「\(registration.reading.stem)」の単語を入力して「登録」"
+            } else if isDictionaryMissing, face == .japanese { hint = "Skkishアプリで辞書をダウンロードしてください" }
+        case .composing(let reading):
+            if reading.kana.isEmpty { hint = "▽ 変換する読みを入力" }
+        case .selecting(_, let index):
+            selected = index
+            titles.space = "次候補"
+        }
+        candidateBar.show(engine.candidates, selected: selected, hint: hint, canRegister: engine.canRegisterWord)
+        pad.setTitles([.space: titles.space, .enter: titles.enter])
+        pad.isConversionActive = settings.mode == .skk && phase != .idle
+    }
+
+    private var returnKeyTitle: String {
+        switch textDocumentProxy.returnKeyType {
+        case .search, .google, .yahoo: "検索"
+        case .send: "送信"
+        case .go: "開く"
+        case .done: "完了"
+        case .next: "次へ"
+        default: "改行"
+        }
+    }
+
+    // MARK: - 入力
+
+    private func perform(_ command: KeyCommand) {
+        guard let engine else { return }
+        switch command {
+        case .input(let action):
+            let wasRegistering = engine.registration != nil
+            apply(engine.handle(action, contextBefore: textDocumentProxy.documentContextBeforeInput))
+            // 登録した単語は、キーボードが突然終了しても残るようにすぐ保存する。
+            if wasRegistering, engine.registration == nil { saveLearning() }
+            if case .text = action, shift == .once {
+                shift = .off
+                reloadLayout()
+            }
+        case .switchFace(let next):
+            apply(engine.commitComposition())
+            face = next
+            shift = .off
+            reloadLayout()
+        case .shift:
+            let isDoubleTap = Date.now.timeIntervalSince(lastShiftTap) < 0.35
+            lastShiftTap = .now
+            shift = isDoubleTap ? .locked : (shift == .off ? .once : .off)
+            reloadLayout()
+        case .nextKeyboard:
+            advanceToNextInputMode()
+        }
+    }
+
+    private func apply(_ edits: [DocumentEdit]) {
+        // 前の通知で予約した確認が、これから変える未確定文字列を古い文脈と比べないようにする。
+        // 文脈は文書側の通知があるまで更新されないので、ここで予約し直してはいけない。
+        markedTextCheck?.cancel()
+        for edit in edits {
+            switch edit {
+            case .setMarked(let text):
+                let end = NSRange(location: text.utf16.count, length: 0)
+                textDocumentProxy.setMarkedText(text, selectedRange: end)
+                if text.isEmpty { textDocumentProxy.unmarkText() }
+            case .insert(let text):
+                textDocumentProxy.insertText(text)
+            case .deleteBackward:
+                textDocumentProxy.deleteBackward()
+            case .moveCursor(let offset):
+                textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
+            }
+        }
+        refreshState()
+    }
+
+    // MARK: - 文書側の変更
+
+    override func textDidChange(_ textInput: (any UITextInput)?) {
+        super.textDidChange(textInput)
+        refreshState()
+        discardIfMarkedTextWasLost()
+    }
+
+    override func selectionDidChange(_ textInput: (any UITextInput)?) {
+        super.selectionDidChange(textInput)
+        discardIfMarkedTextWasLost()
+    }
+
+    /// 自分の編集でもこの通知は届き、文脈は遅れて更新される。落ち着くのを待ってから、
+    /// 未確定文字列が文書に残っているかどうかで外部の変更を見分ける。
+    private func discardIfMarkedTextWasLost() {
+        markedTextCheck?.cancel()
+        guard let engine, !engine.markedText.isEmpty else { return }
+        markedTextCheck = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled, let self else { return }
+            let context = textDocumentProxy.documentContextBeforeInput ?? ""
+            if !engine.markedText.isEmpty, !context.hasSuffix(engine.markedText) {
+                engine.discard()
+                refreshState()
+            }
+        }
+    }
+}

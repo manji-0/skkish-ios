@@ -1,0 +1,232 @@
+extension KeyLayout {
+    public init(_ context: LayoutContext) {
+        switch context.face {
+        case .japanese:
+            switch context.settings.japaneseLayout {
+            case .kanaFlick: self = .flickPad(Self.kanaKeys, context)
+            case .onishiRomaji: self = .pc(Self.onishiRomajiRows, trailing: Self.cursorKey, context)
+            }
+        case .alphabet:
+            switch context.settings.alphabetLayout {
+            case .onishi: self = .pc(Self.onishiRows, trailing: Self.slashKey, context)
+            case .konishi: self = .flickPad(Self.konishiKeys(isShifted: context.isShifted), context)
+            }
+        case .number:
+            switch context.settings.numberLayout {
+            case .dialer: self = .flickPad(Self.dialerKeys, context)
+            case .keyboard: self = .pc(Self.numberRows, trailing: Self.cursorKey, context)
+            }
+        }
+    }
+
+    // MARK: - フリック配列
+
+    /// 位置を決める前のキー。
+    private typealias FlickKey = (tap: KeyOption, flicks: [FlickDirection: KeyOption], role: Key.Role)
+
+    /// - Parameter characters: 中央3列のキー。左から右、上から下の順。
+    private static func flickPad(_ characters: [FlickKey], _ context: LayoutContext) -> KeyLayout {
+        var keys = characters.enumerated().map { index, key in
+            Key(key.tap, role: key.role, flicks: key.flicks, x: Double(index % 3 + 1), y: Double(index / 3))
+        }
+
+        for (y, face) in context.otherFaces.enumerated() {
+            keys.append(Key(switchKey(face), role: .function, x: 0, y: Double(y)))
+        }
+
+        if context.showsNextKeyboardKey {
+            keys.append(Key(cursorLeft, role: .function, x: 0, y: 2, width: 0.5))
+            keys.append(Key(cursorRight, role: .function, x: 0.5, y: 2, width: 0.5))
+            keys.append(Key(nextKeyboardKey, role: .nextKeyboard, x: 0, y: 3))
+        } else {
+            keys.append(Key(cursorLeft, role: .function, x: 0, y: 2))
+            keys.append(Key(cursorRight, role: .function, x: 0, y: 3))
+        }
+
+        keys.append(Key(backspaceKey, role: .backspace, x: 4, y: 0))
+        keys.append(Key(spaceKey(context), role: .space, startsConversion: context.startsConversion, x: 4, y: 1))
+        keys.append(Key(enterKey, role: .enter, x: 4, y: 2, height: 2))
+        return KeyLayout(form: .flick, columns: 5, rows: 4, keys: keys)
+    }
+
+    private static func flick(
+        _ tap: KeyOption, left: KeyOption? = nil, up: KeyOption? = nil, right: KeyOption? = nil, down: KeyOption? = nil,
+        role: Key.Role = .character
+    ) -> FlickKey {
+        var flicks: [FlickDirection: KeyOption] = [:]
+        flicks[.left] = left
+        flicks[.up] = up
+        flicks[.right] = right
+        flicks[.down] = down
+        return (tap, flicks, role)
+    }
+
+    private static let kanaKeys: [FlickKey] = {
+        /// 中央・左・上・右・下の順。
+        func row(_ kana: String) -> FlickKey {
+            let options = kana.map { KeyOption(String($0), .input(.kana(String($0)))) }
+            return flick(options[0], left: options[1], up: options[2], right: options[3], down: options[4])
+        }
+        func kana(_ text: String) -> KeyOption { KeyOption(text, .input(.kana(text))) }
+        return [
+            row("あいうえお"), row("かきくけこ"), row("さしすせそ"),
+            row("たちつてと"), row("なにぬねの"), row("はひふへほ"),
+            row("まみむめも"),
+            flick(kana("や"), left: .text("「"), up: kana("ゆ"), right: .text("」"), down: kana("よ")),
+            row("らりるれろ"),
+            flick(KeyOption("小゛゜", .input(.transformKana))),
+            flick(kana("わ"), left: kana("を"), up: kana("ん"), right: kana("ー"), down: .text("〜")),
+            flick(.text("、"), left: .text("。"), up: .text("？"), right: .text("！"), down: .text("…")),
+        ]
+    }()
+
+    /// 小西配列（大西拓磨氏考案）。 https://note.com/illlilllililill/n/n368356a8c034
+    private static func konishiKeys(isShifted: Bool) -> [FlickKey] {
+        func letter(_ character: Character) -> KeyOption {
+            .text(isShifted ? character.uppercased() : String(character))
+        }
+        /// 英単語と後続の空白をまとめて入力する上フリック。
+        func word(_ word: String) -> KeyOption {
+            .text((isShifted ? word.prefix(1).uppercased() + word.dropFirst() : word) + " ")
+        }
+        return [
+            flick(letter("r")),
+            flick(letter("o"), up: word("of"), right: letter("k"), down: letter("u")),
+            flick(letter("h"), left: letter("q"), up: word("that"), down: letter("f")),
+            flick(letter("n"), up: word("and"), right: letter("g")),
+            flick(letter("e"), left: letter("x"), up: letter("c"), right: letter("d"), down: letter("m")),
+            flick(letter("t"), left: letter("w"), up: word("the"), right: letter("y"), down: letter("p")),
+            flick(letter("i"), up: word("in"), right: letter("z")),
+            flick(letter("a"), up: letter("v")),
+            flick(letter("s"), left: letter("b"), up: letter("j")),
+            flick(KeyOption("⇧", .shift), left: .text("'"), up: .text("\""), right: .text("-"), role: .shift),
+            flick(letter("l")),
+            flick(.text("."), left: .text(","), up: .text("?"), right: .text("!")),
+        ]
+    }
+
+    /// 数字は電話のダイアルの並び。記号はフリックで打つ。
+    private static let dialerKeys: [FlickKey] = {
+        func key(_ options: String) -> FlickKey {
+            let options = options.map { KeyOption.text(String($0)) }
+            return flick(options[0], left: options[1], up: options[2], right: options[3], down: options.count > 4 ? options[4] : nil)
+        }
+        return [
+            key("1☆♪→"), key("2¥$€"), key("3%°@"),
+            key("4○※・"), key("5+×÷"), key("6<=>"),
+            key("7「」:"), key("8〒々〆"), key("9^|\\"),
+            key("*([)]"), key("0~…_"), key("#,.-/"),
+        ]
+    }()
+
+    // MARK: - PCキーボードレイアウト
+
+    /// 大西配列（大西拓磨氏考案）。 https://o24.works/layout/
+    ///
+    /// 下フリックは数字と記号、上フリックは大文字と記号。大文字を上フリックで打つので、シフトキーはない。
+    /// 割り当ては作者のazooKey用定義 https://o24.works/layout/azookey_en.json に従い、
+    /// そこにない「`」「%」「~」「{」「}」だけを空いている場所に足した。
+    private static let onishiRows: [[FlickKey]] = {
+        let up: [Character: String] = [",": "`", ".": "°", "-": "^", ";": "|"]
+        let rows = [("qlu,.fwryp", "1234567890"), ("eiao-ktnsh", "'\"()_+!?#@"), ("zxcv;gdmjb", "<>[]\\*=:&$")]
+        return rows.map { row, down in
+            zip(row, down).map { character, down in
+                flick(
+                    .text(String(character)), left: character == "c" ? .text("{") : nil,
+                    up: .text(up[character] ?? character.uppercased()),
+                    right: character == "v" ? .text("}") : nil, down: .text(String(down))
+                )
+            }
+        }
+    }()
+    private static let slashKey = flick(.text("/"), up: .text("%"), down: .text("~"))
+
+    /// 大西配列によるローマ字入力。割り当ては作者の定義 https://o24.works/layout/azookey_ja.json に従う。
+    private static let onishiRomajiRows: [[FlickKey]] = {
+        let symbols: [Character: (tap: KeyOption, up: String)] = [
+            ",": (.text("、"), "……"), ".": (.text("。"), "°"),
+            "-": (KeyOption("ー", .input(.kana("ー"))), "＾"), ";": (.text("・"), "｜"),
+        ]
+        let rows = [("qlu,.fwryp", "1234567890"), ("eiao-ktnsh", "'\"（）＿＋！？#@"), ("zxcv;gdmjb", "＜＞「」＼＊＝：＆¥")]
+        return rows.map { row, down in
+            zip(row, down).map { character, down in
+                let symbol = symbols[character]
+                return flick(
+                    symbol?.tap ?? KeyOption(String(character), .input(.romaji(character))),
+                    up: .text(symbol?.up ?? character.uppercased()), down: .text(String(down))
+                )
+            }
+        }
+    }()
+
+    /// 数字と記号のキーボード。ASCIIの記号はすべて、上下のフリックまで含めればこの面で打てる。
+    private static let numberRows: [[FlickKey]] = {
+        /// 3つの文字列は同じ位置どうしが1つのキーになる。空白は割り当てなし。
+        func row(_ taps: String, up: String, down: String) -> [FlickKey] {
+            func option(_ character: Character) -> KeyOption? { character == " " ? nil : .text(String(character)) }
+            return zip(taps, zip(up, down)).map { tap, flicks in
+                flick(.text(String(tap)), up: option(flicks.0), down: option(flicks.1))
+            }
+        }
+        return [
+            row("1234567890", up: "          ", down: "☆♪→○・※〒々〆〜"),
+            row("-/:;()¥&@\"", up: "~   {}€   ", down: "_\\  []$|  "),
+            row(".,?!'+*=%#", up: "       >  ", down: "…   `÷×<°^"),
+        ]
+    }()
+
+    /// - Parameters:
+    ///   - rows: 10キーずつの3段。
+    ///   - trailing: 最下段の、空白キーの右隣のキー。
+    private static func pc(_ rows: [[FlickKey]], trailing: FlickKey, _ context: LayoutContext) -> KeyLayout {
+        var keys = rows.enumerated().flatMap { y, row in
+            row.enumerated().map { x, key in
+                Key(key.tap, role: key.role, flicks: key.flicks, x: Double(x), y: Double(y))
+            }
+        }
+
+        typealias Sized = (key: FlickKey, width: Double)
+        var leading: [Sized] = context.otherFaces.map { (flick(switchKey($0), role: .function), 1.25) }
+        if context.showsNextKeyboardKey { leading.append((flick(nextKeyboardKey, role: .nextKeyboard), 1)) }
+        let trailing: [Sized] = [
+            (trailing, 1), (flick(backspaceKey, role: .backspace), 1.25), (flick(enterKey, role: .enter), 1.5),
+        ]
+        // 変換開始を兼ねる空白キーでは、滑らせる操作をカーソル移動に使えない。
+        let space: FlickKey = (spaceKey(context), context.startsConversion ? [:] : cursorKey.flicks, .space)
+        let spaceWidth = 10 - (leading + trailing).reduce(0) { $0 + $1.width }
+        var x = 0.0
+        for (key, width) in leading + [(space, spaceWidth)] + trailing {
+            let startsConversion = key.role == .space && context.startsConversion
+            keys.append(Key(key.tap, role: key.role, flicks: key.flicks, startsConversion: startsConversion, x: x, y: 3, width: width))
+            x += width
+        }
+        return KeyLayout(form: .pc, columns: 10, rows: 4, keys: keys)
+    }
+
+    // MARK: - 共通のキー
+
+    private static let cursorLeft = KeyOption("◀", .input(.cursor(-1)))
+    private static let cursorRight = KeyOption("▶", .input(.cursor(1)))
+    private static let cursorKey = flick(
+        KeyOption("◀▶", .input(.cursor(-1))), left: cursorLeft, right: cursorRight, role: .function
+    )
+    private static let backspaceKey = KeyOption("⌫", .input(.backspace))
+    private static let enterKey = KeyOption("改行", .input(.enter))
+    private static let nextKeyboardKey = KeyOption("🌐", .nextKeyboard)
+
+    private static func spaceKey(_ context: LayoutContext) -> KeyOption {
+        KeyOption("空白", .input(.space(context.face == .japanese ? "　" : " ")))
+    }
+
+    private static func switchKey(_ face: Face) -> KeyOption {
+        switch face {
+        case .japanese: KeyOption("あいう", .switchFace(.japanese))
+        case .alphabet: KeyOption("ABC", .switchFace(.alphabet))
+        case .number: KeyOption("123", .switchFace(.number))
+        }
+    }
+}
+
+private extension LayoutContext {
+    var otherFaces: [Face] { Face.allCases.filter { $0 != face } }
+}

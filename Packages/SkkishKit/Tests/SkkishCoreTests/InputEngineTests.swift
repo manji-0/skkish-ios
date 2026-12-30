@@ -1,0 +1,333 @@
+import Testing
+@testable import SkkishCore
+
+/// 「かんじ→漢字、かん→感」のような小さな辞書。先頭一致で部分候補も返す。
+private final class FakeConverter: KanaKanjiConverting {
+    static let words = [("かんじ", "漢字"), ("かんじ", "感じ"), ("かん", "缶"), ("ほん", "本"), ("ほ", "穂")]
+    var committed: [String] = []
+
+    func candidates(for reading: Reading) -> [ConversionCandidate] {
+        let kana = reading.kana
+        var found = Self.words.filter { kana.hasPrefix($0.0) }.map { ($0.1, $0.0.count) }
+        found.append((kana, kana.count))
+        return found.enumerated().map { ConversionCandidate(id: $0, text: $1.0, consumed: $1.1) }
+    }
+    func didCommit(_ candidate: ConversionCandidate) { committed.append(candidate.text) }
+    var registered: [String] = []
+    func canRegisterWord(for reading: Reading) -> Bool { !reading.kana.isEmpty }
+    func register(_ word: String, for reading: Reading) { registered.append("\(reading.stem)/\(reading.okuri ?? "")/\(word)") }
+    func endComposition() {}
+    func saveLearning() {}
+}
+
+/// エンジンの編集を文書に適用し、利用者から見える文字列を確かめる。
+private final class Editor {
+    var document = ""
+    var marked = ""
+    let converter = FakeConverter()
+    let engine: InputEngine
+
+    init(_ mode: ConversionMode) { engine = InputEngine(mode: mode, converter: converter) }
+
+    func apply(_ edits: [DocumentEdit]) {
+        for edit in edits {
+            switch edit {
+            case .setMarked(let text): marked = text
+            case .insert(let text): document += text
+            case .deleteBackward: _ = document.popLast()
+            case .moveCursor: break
+            }
+        }
+    }
+    func send(_ actions: InputAction...) {
+        for action in actions { apply(engine.handle(action, contextBefore: document)) }
+    }
+    func select(_ text: String) {
+        guard let index = engine.candidates.firstIndex(where: { $0.text == text }) else {
+            Issue.record("候補に\(text)がない: \(engine.candidates.map(\.text))")
+            return
+        }
+        apply(engine.selectCandidate(at: index))
+    }
+    func kana(_ text: String) { for character in text { send(.kana(String(character))) } }
+    func romaji(_ text: String) { for character in text { send(.romaji(character)) } }
+}
+
+@Suite struct SKKModeTests {
+    private let editor = Editor(.skk)
+
+    @Test func kanaWithoutStartKeyIsInsertedDirectly() {
+        editor.kana("かんじ")
+        #expect(editor.document == "かんじ")
+        #expect(editor.marked.isEmpty)
+        #expect(editor.engine.candidates.isEmpty)
+    }
+
+    @Test func onlyKanaAfterStartKeyIsConverted() {
+        editor.kana("これは")
+        editor.send(.startConversion)
+        editor.kana("かんじ")
+        #expect(editor.document == "これは")
+        #expect(editor.marked == "かんじ")
+        editor.select("感じ")
+        #expect(editor.document == "これは感じ")
+        #expect(editor.converter.committed == ["感じ"])
+        editor.kana("です")
+        #expect(editor.document == "これは感じです")
+    }
+
+    @Test func spaceWhileComposingKeepsTheReading() {
+        editor.send(.startConversion)
+        editor.kana("ほん")
+        editor.send(.space("　"))
+        #expect(editor.marked == "ほん")
+        #expect(editor.document.isEmpty)
+        editor.kana("を")
+        #expect(editor.engine.phase == .composing(Reading(stem: "ほんを")))
+    }
+
+    @Test func okuriganaCanBeRestartedAfterDeletingIt() {
+        editor.send(.startConversion)
+        editor.kana("おく")
+        editor.send(.startConversion, .kana("ら"), .backspace, .startConversion, .kana("り"))
+        #expect(editor.engine.phase == .composing(Reading(stem: "おく", okuri: "り")))
+    }
+
+    @Test func startKeyWhileComposingMarksOkurigana() {
+        editor.send(.startConversion)
+        editor.kana("おく")
+        editor.send(.startConversion)
+        #expect(editor.engine.phase == .composing(Reading(stem: "おく", okuri: "")))
+        editor.kana("か")
+        editor.send(.transformKana)
+        #expect(editor.engine.phase == .composing(Reading(stem: "おく", okuri: "が")))
+        #expect(editor.marked == "おくが")
+        editor.send(.backspace, .backspace)
+        #expect(editor.engine.phase == .composing(Reading(stem: "おく")))
+        #expect(editor.document.isEmpty)
+    }
+
+    @Test func punctuationCommitsTheReading() {
+        editor.send(.startConversion)
+        editor.kana("かんじ")
+        editor.send(.text("、"))
+        #expect(editor.document == "かんじ、")
+        #expect(editor.engine.phase == .idle)
+    }
+
+    @Test func digitsCanStartAReading() {
+        editor.send(.startConversion, .text("5"))
+        editor.kana("にん")
+        #expect(editor.engine.phase == .composing(Reading(stem: "5にん")))
+    }
+
+    @Test func backspaceOnEmptyCompositionCancelsWithoutDeleting() {
+        editor.kana("あ")
+        editor.send(.startConversion)
+        editor.kana("か")
+        editor.send(.backspace)
+        #expect(editor.engine.phase == .composing(Reading()))
+        editor.send(.backspace)
+        #expect(editor.engine.phase == .idle)
+        #expect(editor.document == "あ")
+    }
+
+    @Test func enterCommitsRawKanaWithoutNewline() {
+        editor.send(.startConversion)
+        editor.kana("かんじ")
+        editor.send(.enter)
+        #expect(editor.document == "かんじ")
+        editor.send(.enter)
+        #expect(editor.document == "かんじ\n")
+    }
+
+    @Test func transformChangesAlreadyInsertedKana() {
+        editor.kana("は")
+        editor.send(.transformKana)
+        #expect(editor.document == "ば")
+        editor.send(.transformKana)
+        #expect(editor.document == "ぱ")
+        editor.send(.transformKana)
+        #expect(editor.document == "は")
+    }
+
+    @Test func partialCandidateKeepsConvertingTheRest() {
+        editor.send(.startConversion)
+        editor.kana("かんほん")
+        editor.apply(editor.engine.selectCandidate(at: 0))
+        #expect(editor.document == "缶")
+        #expect(editor.marked == "ほん")
+        editor.select("本")
+        #expect(editor.document == "缶本")
+        #expect(editor.engine.phase == .idle)
+    }
+
+    @Test func romajiShowsPendingConsonantThenInsertsKana() {
+        editor.romaji("k")
+        #expect(editor.marked == "k")
+        #expect(editor.document.isEmpty)
+        editor.romaji("a")
+        #expect(editor.marked.isEmpty)
+        #expect(editor.document == "か")
+        editor.send(.startConversion)
+        editor.romaji("hon")
+        #expect(editor.marked == "ほn")
+        editor.select("本")
+        #expect(editor.marked.isEmpty)
+        editor.romaji("wo")
+        #expect(editor.document == "か本を")
+    }
+
+    @Test func trailingNIsOnlyProvisionallyConverted() {
+        editor.send(.startConversion)
+        editor.romaji("hon")
+        #expect(editor.engine.candidates.contains { $0.text == "本" })
+        editor.send(.backspace)
+        #expect(editor.engine.candidates.map(\.text) == ["穂", "ほ"])
+        editor.romaji("na")
+        #expect(editor.engine.phase == .composing(Reading(stem: "ほな")))
+        #expect(!editor.engine.candidates.contains { $0.text == "本" })
+    }
+
+    @Test func discardLeavesNoState() {
+        editor.send(.startConversion)
+        editor.kana("かん")
+        editor.engine.discard()
+        editor.marked = ""
+        editor.kana("あ")
+        #expect(editor.document == "あ")
+    }
+}
+
+@Suite struct WordRegistrationTests {
+    private let editor = Editor(.skk)
+
+    private func start(_ kana: String) {
+        editor.kana("あ")
+        editor.send(.startConversion)
+        editor.kana(kana)
+        editor.apply(editor.engine.startRegistration())
+    }
+
+    @Test func typedAndConvertedTextBecomesTheWord() {
+        start("ほんかん")
+        #expect(editor.marked == "ほんかん【】")
+        editor.send(.startConversion)
+        editor.kana("ほん")
+        #expect(editor.marked == "ほんかん【ほん】")
+        #expect(!editor.engine.canRegisterWord)
+        editor.select("本")
+        editor.apply(editor.engine.commitComposition())
+        editor.send(.text("X"), .text("Y"), .backspace)
+        #expect(editor.marked == "ほんかん【本X】")
+        #expect(editor.document == "あ")
+        editor.send(.enter)
+        #expect(editor.converter.registered == ["ほんかん//本X"])
+        #expect(editor.document == "あ本X")
+        #expect(editor.marked.isEmpty)
+        editor.kana("い")
+        #expect(editor.document == "あ本Xい")
+    }
+
+    @Test func okuriganaIsAddedAfterTheWord() {
+        editor.send(.startConversion)
+        editor.kana("ぐぐ")
+        editor.send(.startConversion)
+        editor.kana("る")
+        editor.apply(editor.engine.startRegistration())
+        editor.kana("は")
+        editor.send(.transformKana, .enter)
+        #expect(editor.converter.registered == ["ぐぐ/る/ば"])
+        #expect(editor.document == "ばる")
+    }
+
+    @Test(arguments: [InputAction.enter, .backspace])
+    func leavingTheWordEmptyReturnsToTheReading(action: InputAction) {
+        start("かん")
+        editor.send(action)
+        #expect(editor.engine.phase == .composing(Reading(stem: "かん")))
+        #expect(editor.marked == "かん")
+        #expect(editor.document == "あ")
+        #expect(editor.converter.registered.isEmpty)
+        #expect(editor.engine.canRegisterWord)
+    }
+
+    @Test func closingTheKeyboardKeepsTheReading() {
+        start("かん")
+        editor.kana("い")
+        editor.apply(editor.engine.commitAll())
+        #expect(editor.document == "あかん")
+        #expect(editor.engine.registration == nil)
+        #expect(editor.converter.registered.isEmpty)
+    }
+
+    @Test func registeringIncludesATrailingN() {
+        editor.send(.startConversion)
+        editor.romaji("kan")
+        editor.apply(editor.engine.startRegistration())
+        #expect(editor.engine.registration?.reading == Reading(stem: "かん"))
+        #expect(editor.marked == "かん【】")
+    }
+}
+
+@Suite struct StandardModeTests {
+    private let editor = Editor(.standard)
+
+    @Test func everyKanaIsConverted() {
+        editor.kana("かんじ")
+        #expect(editor.document.isEmpty)
+        #expect(editor.marked == "かんじ")
+        editor.send(.space("　"), .enter)
+        #expect(editor.document == "漢字")
+    }
+
+    @Test func typingWhileSelectingStartsNextComposition() {
+        editor.kana("かんじ")
+        editor.send(.space("　"))
+        editor.kana("ほん")
+        #expect(editor.document == "漢字")
+        #expect(editor.marked == "ほん")
+    }
+
+    @Test func startKeyDoesNothing() {
+        editor.kana("か")
+        editor.send(.startConversion)
+        #expect(editor.marked == "か")
+        #expect(editor.document.isEmpty)
+    }
+
+    @Test func deletingAllKanaReturnsToIdle() {
+        editor.kana("か")
+        editor.send(.backspace)
+        #expect(editor.engine.phase == .idle)
+        #expect(editor.marked.isEmpty)
+    }
+
+    @Test func punctuationJoinsComposition() {
+        editor.kana("ほん")
+        editor.send(.text("、"))
+        #expect(editor.marked == "ほん、")
+        editor.apply(editor.engine.commitAll())
+        #expect(editor.document == "ほん、")
+    }
+
+    @Test func backspaceWhileSelectingReturnsToKana() {
+        editor.kana("かんじ")
+        editor.send(.space("　"), .backspace)
+        #expect(editor.marked == "かんじ")
+        #expect(editor.document.isEmpty)
+    }
+}
+
+@Suite struct RomajiTests {
+    @Test(arguments: [
+        ("kyouhaiitenki", "きょうはいいてんき"), ("gakkou", "がっこう"), ("shinnyuu", "しんゆう"),
+        ("konnnichiha", "こんにちは"), ("matcha", "まっちゃ"), ("sinbun", "しんぶん"), ("hon", "ほん"),
+        ("fairu", "ふぁいる"), ("zyagaimo", "じゃがいも"), ("xtu", "っ"), ("kbu", "ぶ"),
+    ])
+    func converts(romaji: String, kana: String) {
+        var converter = RomajiConverter()
+        let output = romaji.map { converter.input($0) }.joined() + converter.finish()
+        #expect(output == kana)
+    }
+}

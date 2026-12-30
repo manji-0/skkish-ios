@@ -1,0 +1,6 @@
+.build/
+build/
+xcuserdata/
+.DS_Store
+.swiftpm/
+.claude/settings.local.json

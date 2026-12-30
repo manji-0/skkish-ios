@@ -1,0 +1,180 @@
+import SkkishCore
+import UIKit
+
+/// キーの配置と、タップ・フリック・長押しの判定。
+final class KeyPadView: UIView {
+    private static let maximumFlickPadWidth: CGFloat = 520
+
+    var onCommand: ((KeyCommand) -> Void)?
+    /// 長押しでキーボード一覧を出すために、実際の`UIButton`が要る。
+    let nextKeyboardButton = UIButton()
+    var isConversionActive = false {
+        didSet { keyViews.first { $0.key.startsConversion }?.isActive = isConversionActive }
+    }
+
+    private var layout: KeyLayout?
+    private var keyViews: [KeyView] = []
+    private var tracker = PressTracker<UITouch>(keys: [], frames: [], form: .flick)
+    private var repeating: (touch: UITouch, task: Task<Void, Never>)?
+    private let bubble = UILabel()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isMultipleTouchEnabled = true
+        nextKeyboardButton.accessibilityLabel = "次のキーボード"
+        bubble.textAlignment = .center
+        bubble.font = .systemFont(ofSize: 28)
+        bubble.adjustsFontSizeToFitWidth = true
+        bubble.backgroundColor = .systemBlue
+        bubble.textColor = .white
+        bubble.layer.cornerRadius = 8
+        bubble.layer.masksToBounds = true
+        bubble.isHidden = true
+        bubble.isAccessibilityElement = false
+        addSubview(nextKeyboardButton)
+        addSubview(bubble)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func show(_ layout: KeyLayout, isShiftLocked: Bool) {
+        if layout != self.layout {
+            self.layout = layout
+            keyViews.forEach { $0.removeFromSuperview() }
+            keyViews = layout.keys.map { KeyView(key: $0, form: layout.form) }
+            for view in keyViews {
+                // VoiceOverでは指を滑らせる操作ができないので、同じことをアクションでできるようにする。
+                let start = view.key.startsConversion ? [KeyOption("変換開始", .input(.startConversion))] : []
+                view.accessibilityCustomActions = (start + view.key.flicks.values).map { option in
+                    UIAccessibilityCustomAction(name: option.label) { [weak self] _ in
+                        self?.onCommand?(option.command)
+                        return true
+                    }
+                }
+                insertSubview(view, belowSubview: nextKeyboardButton)
+            }
+            setNeedsLayout()
+            layoutIfNeeded()
+        }
+        keyView(.shift)?.isActive = isShiftLocked
+    }
+
+    func setTitles(_ titles: [Key.Role: String]) {
+        for (role, title) in titles { keyView(role)?.title = title }
+    }
+
+    private func keyView(_ role: Key.Role) -> KeyView? { keyViews.first { $0.key.role == role } }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let layout else { return }
+        // iPadでは、フリックの面を親指の届く幅で右に寄せる。
+        let width = layout.form == .flick ? min(bounds.width, Self.maximumFlickPadWidth) : bounds.width
+        let unit = CGSize(width: width / layout.columns, height: bounds.height / layout.rows)
+        for view in keyViews {
+            let key = view.key
+            view.frame = CGRect(
+                x: bounds.width - width + key.x * unit.width, y: key.y * unit.height,
+                width: key.width * unit.width, height: key.height * unit.height
+            )
+        }
+        nextKeyboardButton.frame = keyView(.nextKeyboard)?.frame ?? .zero
+        // ポップアップの表示でもここに来るので、配置が変わったときだけ押下をやり直す。
+        if tracker.keys != layout.keys {
+            cancelPresses()
+        } else if tracker.frames != keyViews.map(\.frame) {
+            let touches = tracker.ids
+            cancelPresses()
+            touches.forEach(press)
+        }
+    }
+
+    // MARK: - タッチ
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            stopRepeating()
+            press(touch)
+            // 先に押されていたキーで配列が切り替わったら、新しい配列で押し直す。
+            if !tracker.ids.contains(touch) { press(touch) }
+            showSelection(for: touch)
+            startRepeatingIfNeeded(touch)
+        }
+    }
+
+    private func press(_ touch: UITouch) {
+        let commands = tracker.began(touch, at: touch.location(in: self), time: touch.timestamp)
+        commands.forEach { onCommand?($0) }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            for sample in event?.coalescedTouches(for: touch) ?? [touch] {
+                tracker.moved(touch, to: sample.location(in: self), time: sample.timestamp)
+            }
+            showSelection(for: touch)
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            let commands = tracker.ended(touch)
+            showSelection(for: nil)
+            commands.forEach { onCommand?($0) }
+            if repeating?.touch == touch { stopRepeating() }
+        }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        cancelPresses()
+    }
+
+    private func cancelPresses() {
+        if let layout {
+            tracker = PressTracker(keys: layout.keys, frames: keyViews.map(\.frame), form: layout.form)
+        }
+        stopRepeating()
+        showSelection(for: nil)
+    }
+
+    private func stopRepeating() {
+        repeating?.task.cancel()
+        repeating = nil
+    }
+
+    private func startRepeatingIfNeeded(_ touch: UITouch) {
+        switch tracker.selection(for: touch)?.option.command {
+        case .input(.backspace), .input(.cursor): break
+        default: return
+        }
+        repeating = (touch, Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(450))
+            while !Task.isCancelled {
+                guard let self else { return }
+                tracker.repeated(touch).forEach { self.onCommand?($0) }
+                try? await Task.sleep(for: .milliseconds(80))
+            }
+        })
+    }
+
+    private func showSelection(for touch: UITouch?) {
+        let selection = touch.flatMap { tracker.selection(for: $0) }
+        for (index, view) in keyViews.enumerated() where view.isPressed != (index == selection?.key) {
+            view.isPressed.toggle()
+        }
+        guard let selection, keyViews[selection.key].key.role == .character || selection.isFlick else {
+            bubble.isHidden = true
+            return
+        }
+        let key = keyViews[selection.key].frame
+        let size = CGSize(width: max(48, min(key.width, 72)), height: 48)
+        bubble.text = (selection.startsConversion ? "▽" : "") + selection.option.label
+        bubble.frame = CGRect(
+            x: min(max(key.midX - size.width / 2, 0), bounds.width - size.width),
+            y: max(key.minY - size.height, -CandidateBar.height), width: size.width, height: size.height
+        )
+        bubble.isHidden = false
+        bringSubviewToFront(bubble)
+    }
+}

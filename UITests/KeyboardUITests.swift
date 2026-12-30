@@ -1,0 +1,246 @@
+import XCTest
+
+/// 実際のキーボード拡張を、設定アプリの入力欄で操作する。
+/// 事前に`EnableKeyboardTests`でSkkishキーボードを有効にしておく。
+@MainActor
+final class KeyboardUITests: XCTestCase {
+    private var app = XCUIApplication()
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        app.launch()
+        let download = app.buttons["辞書をダウンロード"]
+        if download.waitForExistence(timeout: 5) {
+            download.tap()
+            XCTAssertTrue(app.buttons["辞書を更新"].waitForExistence(timeout: 90))
+        }
+    }
+
+    private var field: XCUIElement { app.descendants(matching: .any)["tryout"].firstMatch }
+    private var text: String { field.value as? String ?? "" }
+
+    private func choose(_ options: String...) {
+        for option in options {
+            let row = app.buttons[option].firstMatch
+            for _ in 0..<4 where !(row.exists && row.isHittable) { app.swipeUp() }
+            row.tap()
+        }
+        app.swipeDown()
+        app.swipeDown()
+        field.tap()
+        switchToSkkish()
+    }
+
+    /// 初めて使うときはシステムのキーボードが出るので、地球儀キーの長押しで選ぶ。
+    private func switchToSkkish() {
+        if key("⌫").waitForExistence(timeout: 3) { return }
+        func button(_ labels: String...) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label IN %@", labels)).firstMatch
+        }
+        let introduction = button("Continue", "続ける")
+        if introduction.exists { introduction.tap() }
+        let globe = button("Next keyboard", "次のキーボード")
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            // iPadの一覧は、指を離さずに項目まで滑らせて選ぶ。最後に追加したSkkishは一番下にある。
+            let start = globe.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(
+                forDuration: 1.2, thenDragTo: start.withOffset(CGVector(dx: 60, dy: -68)),
+                withVelocity: 150, thenHoldForDuration: 0.5
+            )
+        } else {
+            globe.press(forDuration: 1.2)
+            let choice = app.tables.cells.containing(NSPredicate(format: "label BEGINSWITH 'Skkish'")).firstMatch
+            XCTAssertTrue(choice.waitForExistence(timeout: 5), app.debugDescription)
+            choice.tap()
+        }
+        XCTAssertTrue(key("⌫").waitForExistence(timeout: 15), app.debugDescription)
+    }
+
+    private func key(_ label: String) -> XCUIElement { app.descendants(matching: .any)["key-\(label)"].firstMatch }
+    private func candidate(_ text: String) -> XCUIElement { app.descendants(matching: .any)["candidate-\(text)"].firstMatch }
+    private func tap(_ labels: String...) { labels.forEach { key($0).tap() } }
+
+    private func flick(_ label: String, dx: CGFloat = 0, dy: CGFloat = 0) {
+        let start = key(label).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.02, thenDragTo: start.withOffset(CGVector(dx: dx * 45, dy: dy * 45)))
+    }
+
+    /// 空白キーから指を離さずに目的のキーまで滑らせる。
+    private func slideFromSpace(to label: String) {
+        let center = CGVector(dx: 0.5, dy: 0.5)
+        key("空白").coordinate(withNormalizedOffset: center).press(
+            forDuration: 0.05, thenDragTo: key(label).coordinate(withNormalizedOffset: center),
+            withVelocity: 700, thenHoldForDuration: 0.1
+        )
+    }
+
+    private func expectText(_ expected: String, line: UInt = #line) {
+        let matches = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: field)
+        _ = XCTWaiter.wait(for: [matches], timeout: 5)
+        XCTAssertEqual(text, expected, line: line)
+    }
+
+    private func capture(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testSKKModeConvertsOnlyAfterSlidingFromSpace() {
+        choose("通常フリック", "変換開始から入力した文字だけ", "大西配列キーボード", "ダイアラ")
+        tap("か", "な")
+        expectText("かな")
+        XCTAssertFalse(candidate("かな").exists)
+
+        tap("小゛゜")
+        tap("は", "小゛゜")
+        expectText("かなば")
+
+        slideFromSpace(to: "か")
+        flick("わ", dy: -1)
+        flick("さ", dx: -1)
+        tap("小゛゜")
+        XCTAssertTrue(candidate("漢字").waitForExistence(timeout: 10))
+        capture("skk-composing")
+        candidate("漢字").tap()
+        expectText("かなば漢字")
+
+        tap("や")
+        expectText("かなば漢字や")
+        tap("◀", "◀", "あ", "▶", "ま")
+        expectText("かなば漢あ字まや")
+        tap("⌫", "◀", "⌫", "▶", "▶", "⌫", "⌫")
+        expectText("かなば漢")
+
+        slideFromSpace(to: "か")
+        slideFromSpace(to: "わ")
+        XCTAssertTrue(candidate("変わ").waitForExistence(timeout: 10))
+        capture("skk-okuri")
+        candidate("変わ").tap()
+        expectText("かなば漢変わ")
+
+        tap("空白")
+        expectText("かなば漢変わ　")
+
+        // 変換中に数字モードへ移ると、読みはかなのまま確定し、数字は常にそのまま入る。
+        slideFromSpace(to: "か")
+        tap("123", "5", "#", "空白")
+        XCTAssertGreaterThan(key("4").frame.minY, key("1").frame.minY)
+        capture("dialer")
+        expectText("かなば漢変わ　か5# ")
+        XCTAssertFalse(candidate("か5").exists)
+    }
+
+    /// アプリの外の、WebViewの入力欄でも未確定文字列が保たれることを確かめる。
+    func testCompositionSurvivesInSafari() throws {
+        choose("通常フリック", "変換開始から入力した文字だけ")
+        let page = try XCTUnwrap(ProcessInfo.processInfo.environment["SKKISH_TEST_PAGE"].flatMap(URL.init(string:)))
+        app = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        app.open(page)
+        let memo = app.webViews.textViews["memo"].firstMatch
+        XCTAssertTrue(memo.waitForExistence(timeout: 30), app.debugDescription)
+        memo.tap()
+        switchToSkkish()
+        slideFromSpace(to: "か")
+        flick("わ", dy: -1)
+        flick("さ", dx: -1)
+        tap("小゛゜")
+        XCTAssertTrue(candidate("漢字").waitForExistence(timeout: 10))
+        // 未確定文字列が失われたと誤って判断すると、この間に候補が消える。
+        Thread.sleep(forTimeInterval: 1.5)
+        capture("safari")
+        XCTAssertTrue(candidate("漢字").exists)
+        candidate("漢字").tap()
+        tap("や")
+        let matches = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '漢字や'"), object: memo)
+        _ = XCTWaiter.wait(for: [matches], timeout: 5)
+        XCTAssertEqual(memo.value as? String, "漢字や")
+    }
+
+    func testStandardModeConvertsEverything() {
+        choose("通常フリック", "入力した文字すべて")
+        tap("わ", "た")
+        flick("さ", dx: -1)
+        XCTAssertTrue(candidate("私").waitForExistence(timeout: 10))
+        capture("standard-composing")
+        tap("空白")
+        capture("standard-selecting")
+        tap("改行")
+        expectText("私")
+    }
+
+    func testOnishiAlphabetIsDefaultAndTypes() {
+        choose("大西配列キーボード")
+        tap("ABC")
+        flick("h", dy: -1)
+        tap("e", "l", "l", "o", "空白", "w", "-")
+        capture("onishi")
+        expectText("Hello w-")
+        flick("q", dy: 1)
+        flick("h", dy: 1)
+        flick("c", dx: -1)
+        flick("k", dy: -1)
+        expectText("Hello w-1@{K")
+    }
+
+    func testKonishiAlphabetFlicks() {
+        choose("小西配列フリック")
+        tap("ABC")
+        flick("t", dy: -1)
+        flick("o", dx: 1)
+        tap("e")
+        flick("t", dx: 1)
+        capture("konishi")
+        expectText("the key")
+    }
+
+    func testOnishiRomajiConvertsBySelectingCandidate() {
+        choose("大西配列キーボード（ローマ字入力）", "変換開始から入力した文字だけ")
+        tap("k", "a")
+        expectText("か")
+        slideFromSpace(to: "h")
+        tap("o", "n")
+        XCTAssertTrue(candidate("本").waitForExistence(timeout: 10))
+        capture("onishi-romaji")
+        candidate("本").tap()
+        tap("d", "e", "s", "u", "。")
+        expectText("か本です。")
+    }
+
+    func testRegistersAWordInPlace() {
+        choose("通常フリック", "変換開始から入力した文字だけ", "大西配列キーボード", "ダイアラ")
+        slideFromSpace(to: "な")
+        tap("ら", "ま")
+        app.descendants(matching: .any)["register-word"].firstMatch.tap()
+        slideFromSpace(to: "か")
+        flick("わ", dy: -1)
+        flick("さ", dx: -1)
+        tap("小゛゜")
+        XCTAssertTrue(candidate("漢字").waitForExistence(timeout: 10))
+        candidate("漢字").tap()
+        // 句読点を含む未確定文字列も、文書から失われたと誤って判断しない。
+        tap("、")
+        Thread.sleep(forTimeInterval: 1)
+        tap("⌫", "ABC", "x", "123", "7")
+        capture("register")
+        tap("改行")
+        expectText("漢字x7")
+
+        tap("あいう")
+        slideFromSpace(to: "な")
+        tap("ら", "ま")
+        XCTAssertTrue(candidate("漢字x7").waitForExistence(timeout: 10))
+        capture("registered")
+        candidate("漢字x7").tap()
+        expectText("漢字x7漢字x7")
+    }
+
+    func testNumberKeyboard() {
+        choose("専用キーボード")
+        tap("123", "1", "2", ":", "3", "0")
+        flick("(", dy: 1)
+        capture("number-keyboard")
+        expectText("12:30[")
+    }
+}

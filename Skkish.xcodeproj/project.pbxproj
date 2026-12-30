@@ -1,0 +1,443 @@
+// !$*UTF8*$!
+{
+	"archiveVersion" = "1";
+	"classes" = {
+	};
+	"objectVersion" = "77";
+	"objects" = {
+		"06CF9B5775BCF621072FED01" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text.xcconfig";
+			"path" = "Config/Skkish.xcconfig";
+			"sourceTree" = "<group>";
+		};
+		"A46A1BCE0B67C45BEC8F435B" = {
+			"isa" = "XCLocalSwiftPackageReference";
+			"relativePath" = "Packages/SkkishKit";
+		};
+		"01B6BA065FD5BAADD62E3A0D" = {
+			"isa" = "PBXFileSystemSynchronizedRootGroup";
+			"path" = "App";
+			"sourceTree" = "<group>";
+		};
+		"A2FB09062BC2C1C7317550F0" = {
+			"isa" = "PBXFileReference";
+			"explicitFileType" = "wrapper.application";
+			"includeInIndex" = "0";
+			"path" = "Skkish.app";
+			"sourceTree" = "BUILT_PRODUCTS_DIR";
+		};
+		"DA41EA8DE598C4701003A165" = {
+			"isa" = "XCSwiftPackageProductDependency";
+			"productName" = "SkkishCore";
+		};
+		"790329987C0F6F4EA47A646D" = {
+			"isa" = "PBXBuildFile";
+			"productRef" = "DA41EA8DE598C4701003A165";
+		};
+		"C3320FE7807F8285E01B5031" = {
+			"isa" = "PBXSourcesBuildPhase";
+			"buildActionMask" = "2147483647";
+			"files" = (
+			);
+			"runOnlyForDeploymentPostprocessing" = "0";
+		};
+		"A94E26FE92281B704CDA47AF" = {
+			"isa" = "PBXFrameworksBuildPhase";
+			"buildActionMask" = "2147483647";
+			"files" = (
+				"790329987C0F6F4EA47A646D",
+			);
+			"runOnlyForDeploymentPostprocessing" = "0";
+		};
+		"C15DBFA731BC64F5D0D3F073" = {
+			"isa" = "PBXResourcesBuildPhase";
+			"buildActionMask" = "2147483647";
+			"files" = (
+			);
+			"runOnlyForDeploymentPostprocessing" = "0";
+		};
+		"1E4EB60DFF232BAF5C9680B2" = {
+			"isa" = "PBXContainerItemProxy";
+			"containerPortal" = "46F86FAA6BBF9AC94A7E4595";
+			"proxyType" = "1";
+			"remoteGlobalIDString" = "EEDD3379C5777DD889CA8900";
+			"remoteInfo" = "SkkishKeyboard";
+		};
+		"E0CA0F702277005EF6E0A406" = {
+			"isa" = "PBXTargetDependency";
+			"target" = "EEDD3379C5777DD889CA8900";
+			"targetProxy" = "1E4EB60DFF232BAF5C9680B2";
+		};
+		"D4D3E1978FBBF285136D5300" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "9654E1F8583B84ADF293D3AB";
+			"settings" = {
+				"ATTRIBUTES" = (
+					"RemoveHeadersOnCopy",
+				);
+			};
+		};
+		"269605D45C104F12CBCDC8FB" = {
+			"isa" = "PBXCopyFilesBuildPhase";
+			"buildActionMask" = "2147483647";
+			"dstPath" = "";
+			"dstSubfolderSpec" = "13";
+			"files" = (
+				"D4D3E1978FBBF285136D5300",
+			);
+			"name" = "Embed Foundation Extensions";
+			"runOnlyForDeploymentPostprocessing" = "0";
+		};
+		"38448BE4B86F393BEAC7A931" = {
+			"isa" = "XCBuildConfiguration";
+			"name" = "Debug";
+			"buildSettings" = {
+				"PRODUCT_BUNDLE_IDENTIFIER" = "$(BUNDLE_ID_PREFIX).skkish";
+				"INFOPLIST_FILE" = "Config/App-Info.plist";
+				"CODE_SIGN_ENTITLEMENTS" = "Config/Skkish.entitlements";
+				"LD_RUNPATH_SEARCH_PATHS" = "$(inherited) @executable_path/Frameworks";
+				"PRODUCT_NAME" = "$(TARGET_NAME)";
+			};
+		};
+		"2762E8E38E335D65096DF19F" = {
+			"isa" = "XCBuildConfiguration";
+			"name" = "Release";
+			"buildSettings" = {
+				"PRODUCT_BUNDLE_IDENTIFIER" = "$(BUNDLE_ID_PREFIX).skkish";
+				"INFOPLIST_FILE" = "Config/App-Info.plist";
+				"CODE_SIGN_ENTITLEMENTS" = "Config/Skkish.entitlements";
+				"LD_RUNPATH_SEARCH_PATHS" = "$(inherited) @executable_path/Frameworks";
+				"PRODUCT_NAME" = "$(TARGET_NAME)";
+			};
+		};
+		"2F65F4B7517E70EF1B1846A6" = {
+			"isa" = "XCConfigurationList";
+			"buildConfigurations" = (
+				"38448BE4B86F393BEAC7A931",
+				"2762E8E38E335D65096DF19F",
+			);
+			"defaultConfigurationIsVisible" = "0";
+			"defaultConfigurationName" = "Release";
+		};
+		"B8C6A01A565421FD41FFAE03" = {
+			"isa" = "PBXNativeTarget";
+			"name" = "Skkish";
+			"productName" = "Skkish";
+			"productType" = "com.apple.product-type.application";
+			"productReference" = "A2FB09062BC2C1C7317550F0";
+			"buildPhases" = (
+				"C3320FE7807F8285E01B5031",
+				"A94E26FE92281B704CDA47AF",
+				"C15DBFA731BC64F5D0D3F073",
+				"269605D45C104F12CBCDC8FB",
+			);
+			"buildRules" = (
+			);
+			"dependencies" = (
+				"E0CA0F702277005EF6E0A406",
+			);
+			"fileSystemSynchronizedGroups" = (
+				"01B6BA065FD5BAADD62E3A0D",
+			);
+			"packageProductDependencies" = (
+				"DA41EA8DE598C4701003A165",
+			);
+			"buildConfigurationList" = "2F65F4B7517E70EF1B1846A6";
+		};
+		"1C9111FF0BCDF53A37DE8295" = {
+			"isa" = "PBXFileSystemSynchronizedRootGroup";
+			"path" = "Keyboard";
+			"sourceTree" = "<group>";
+		};
+		"9654E1F8583B84ADF293D3AB" = {
+			"isa" = "PBXFileReference";
+			"explicitFileType" = "wrapper.app-extension";
+			"includeInIndex" = "0";
+			"path" = "SkkishKeyboard.appex";
+			"sourceTree" = "BUILT_PRODUCTS_DIR";
+		};
+		"C6BB12C947C039D43FD78AA5" = {
+			"isa" = "XCSwiftPackageProductDependency";
+			"productName" = "SkkishCore";
+		};
+		"580A3FC756F261FBBBF95983" = {
+			"isa" = "XCSwiftPackageProductDependency";
+			"productName" = "SkkishConversion";
+		};
+		"893CAF5702CA72B00210C3F6" = {
+			"isa" = "PBXBuildFile";
+			"productRef" = "C6BB12C947C039D43FD78AA5";
+		};
+		"BA748D4737DC93C087CEF9D9" = {
+			"isa" = "PBXBuildFile";
+			"productRef" = "580A3FC756F261FBBBF95983";
+		};
+		"B51CFDBC3483A2D51B035A2A" = {
+			"isa" = "PBXSourcesBuildPhase";
+			"buildActionMask" = "2147483647";
+			"files" = (
+			);
+			"runOnlyForDeploymentPostprocessing" = "0";
+		};
+		"490E98F85B1FEFD8DDC56B35" = {
+			"isa" = "PBXFrameworksBuildPhase";
+			"buildActionMask" = "2147483647";
+			"files" = (
+				"893CAF5702CA72B00210C3F6",
+				"BA748D4737DC93C087CEF9D9",
+			);
+			"runOnlyForDeploymentPostprocessing" = "0";
+		};
+		"5D03A45146DC13F7014F1DFA" = {
+			"isa" = "PBXResourcesBuildPhase";
+			"buildActionMask" = "2147483647";
+			"files" = (
+			);
+			"runOnlyForDeploymentPostprocessing" = "0";
+		};
+		"4F8A11C8E0884932125CE31B" = {
+			"isa" = "XCBuildConfiguration";
+			"name" = "Debug";
+			"buildSettings" = {
+				"PRODUCT_BUNDLE_IDENTIFIER" = "$(BUNDLE_ID_PREFIX).skkish.keyboard";
+				"INFOPLIST_FILE" = "Config/Keyboard-Info.plist";
+				"CODE_SIGN_ENTITLEMENTS" = "Config/Skkish.entitlements";
+				"APPLICATION_EXTENSION_API_ONLY" = "YES";
+				"SKIP_INSTALL" = "YES";
+				"LD_RUNPATH_SEARCH_PATHS" = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				"PRODUCT_NAME" = "$(TARGET_NAME)";
+			};
+		};
+		"310AF4A82EF97B15A7722612" = {
+			"isa" = "XCBuildConfiguration";
+			"name" = "Release";
+			"buildSettings" = {
+				"PRODUCT_BUNDLE_IDENTIFIER" = "$(BUNDLE_ID_PREFIX).skkish.keyboard";
+				"INFOPLIST_FILE" = "Config/Keyboard-Info.plist";
+				"CODE_SIGN_ENTITLEMENTS" = "Config/Skkish.entitlements";
+				"APPLICATION_EXTENSION_API_ONLY" = "YES";
+				"SKIP_INSTALL" = "YES";
+				"LD_RUNPATH_SEARCH_PATHS" = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				"PRODUCT_NAME" = "$(TARGET_NAME)";
+			};
+		};
+		"0FCF5AE1D0D9B34293FBA024" = {
+			"isa" = "XCConfigurationList";
+			"buildConfigurations" = (
+				"4F8A11C8E0884932125CE31B",
+				"310AF4A82EF97B15A7722612",
+			);
+			"defaultConfigurationIsVisible" = "0";
+			"defaultConfigurationName" = "Release";
+		};
+		"EEDD3379C5777DD889CA8900" = {
+			"isa" = "PBXNativeTarget";
+			"name" = "SkkishKeyboard";
+			"productName" = "SkkishKeyboard";
+			"productType" = "com.apple.product-type.app-extension";
+			"productReference" = "9654E1F8583B84ADF293D3AB";
+			"buildPhases" = (
+				"B51CFDBC3483A2D51B035A2A",
+				"490E98F85B1FEFD8DDC56B35",
+				"5D03A45146DC13F7014F1DFA",
+			);
+			"buildRules" = (
+			);
+			"dependencies" = (
+			);
+			"fileSystemSynchronizedGroups" = (
+				"1C9111FF0BCDF53A37DE8295",
+			);
+			"packageProductDependencies" = (
+				"C6BB12C947C039D43FD78AA5",
+				"580A3FC756F261FBBBF95983",
+			);
+			"buildConfigurationList" = "0FCF5AE1D0D9B34293FBA024";
+		};
+		"94B1A11D313475EBF2B3DE61" = {
+			"isa" = "PBXFileSystemSynchronizedRootGroup";
+			"path" = "UITests";
+			"sourceTree" = "<group>";
+		};
+		"46946BFC1B9E25D2832A82C9" = {
+			"isa" = "PBXFileReference";
+			"explicitFileType" = "wrapper.cfbundle";
+			"includeInIndex" = "0";
+			"path" = "SkkishUITests.xctest";
+			"sourceTree" = "BUILT_PRODUCTS_DIR";
+		};
+		"A964B9550A7D284EC006074C" = {
+			"isa" = "PBXSourcesBuildPhase";
+			"buildActionMask" = "2147483647";
+			"files" = (
+			);
+			"runOnlyForDeploymentPostprocessing" = "0";
+		};
+		"44E2D61604E37151B0834E82" = {
+			"isa" = "PBXFrameworksBuildPhase";
+			"buildActionMask" = "2147483647";
+			"files" = (
+			);
+			"runOnlyForDeploymentPostprocessing" = "0";
+		};
+		"B1F511CA1C24B6FB9515D57E" = {
+			"isa" = "PBXResourcesBuildPhase";
+			"buildActionMask" = "2147483647";
+			"files" = (
+			);
+			"runOnlyForDeploymentPostprocessing" = "0";
+		};
+		"F904C0FF3794898BD3FE9BFB" = {
+			"isa" = "PBXContainerItemProxy";
+			"containerPortal" = "46F86FAA6BBF9AC94A7E4595";
+			"proxyType" = "1";
+			"remoteGlobalIDString" = "B8C6A01A565421FD41FFAE03";
+			"remoteInfo" = "Skkish";
+		};
+		"44FCDEC109177205495278B4" = {
+			"isa" = "PBXTargetDependency";
+			"target" = "B8C6A01A565421FD41FFAE03";
+			"targetProxy" = "F904C0FF3794898BD3FE9BFB";
+		};
+		"F445A525C57332C0A9797AF5" = {
+			"isa" = "XCBuildConfiguration";
+			"name" = "Debug";
+			"buildSettings" = {
+				"PRODUCT_BUNDLE_IDENTIFIER" = "$(BUNDLE_ID_PREFIX).skkish.uitests";
+				"GENERATE_INFOPLIST_FILE" = "YES";
+				"TEST_TARGET_NAME" = "Skkish";
+				"PRODUCT_NAME" = "$(TARGET_NAME)";
+			};
+		};
+		"D2C3F452C6F71F61F3D08513" = {
+			"isa" = "XCBuildConfiguration";
+			"name" = "Release";
+			"buildSettings" = {
+				"PRODUCT_BUNDLE_IDENTIFIER" = "$(BUNDLE_ID_PREFIX).skkish.uitests";
+				"GENERATE_INFOPLIST_FILE" = "YES";
+				"TEST_TARGET_NAME" = "Skkish";
+				"PRODUCT_NAME" = "$(TARGET_NAME)";
+			};
+		};
+		"88A534A0047CB73E9978F79A" = {
+			"isa" = "XCConfigurationList";
+			"buildConfigurations" = (
+				"F445A525C57332C0A9797AF5",
+				"D2C3F452C6F71F61F3D08513",
+			);
+			"defaultConfigurationIsVisible" = "0";
+			"defaultConfigurationName" = "Release";
+		};
+		"9990E537C4C6C82C4DE662E8" = {
+			"isa" = "PBXNativeTarget";
+			"name" = "SkkishUITests";
+			"productName" = "SkkishUITests";
+			"productType" = "com.apple.product-type.bundle.ui-testing";
+			"productReference" = "46946BFC1B9E25D2832A82C9";
+			"buildPhases" = (
+				"A964B9550A7D284EC006074C",
+				"44E2D61604E37151B0834E82",
+				"B1F511CA1C24B6FB9515D57E",
+			);
+			"buildRules" = (
+			);
+			"dependencies" = (
+				"44FCDEC109177205495278B4",
+			);
+			"fileSystemSynchronizedGroups" = (
+				"94B1A11D313475EBF2B3DE61",
+			);
+			"packageProductDependencies" = (
+			);
+			"buildConfigurationList" = "88A534A0047CB73E9978F79A";
+		};
+		"86024CAD1E83101D97359D73" = {
+			"isa" = "PBXGroup";
+			"children" = (
+				"A2FB09062BC2C1C7317550F0",
+				"9654E1F8583B84ADF293D3AB",
+				"46946BFC1B9E25D2832A82C9",
+			);
+			"name" = "Products";
+			"sourceTree" = "<group>";
+		};
+		"FAD58DE7366495DB4650CFEF" = {
+			"isa" = "PBXGroup";
+			"children" = (
+				"01B6BA065FD5BAADD62E3A0D",
+				"1C9111FF0BCDF53A37DE8295",
+				"94B1A11D313475EBF2B3DE61",
+				"06CF9B5775BCF621072FED01",
+				"86024CAD1E83101D97359D73",
+			);
+			"sourceTree" = "<group>";
+		};
+		"FA9139DD8B03E3F922556BF8" = {
+			"isa" = "XCBuildConfiguration";
+			"name" = "Debug";
+			"buildSettings" = {
+				"ALWAYS_SEARCH_USER_PATHS" = "NO";
+				"CLANG_ENABLE_MODULES" = "YES";
+				"ENABLE_USER_SCRIPT_SANDBOXING" = "YES";
+				"ONLY_ACTIVE_ARCH" = "YES";
+				"ENABLE_TESTABILITY" = "YES";
+				"SWIFT_OPTIMIZATION_LEVEL" = "-Onone";
+				"SWIFT_ACTIVE_COMPILATION_CONDITIONS" = "DEBUG";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf";
+				"GCC_OPTIMIZATION_LEVEL" = "0";
+			};
+			"baseConfigurationReference" = "06CF9B5775BCF621072FED01";
+		};
+		"FFE2104CCFAB79205AC64460" = {
+			"isa" = "XCBuildConfiguration";
+			"name" = "Release";
+			"buildSettings" = {
+				"ALWAYS_SEARCH_USER_PATHS" = "NO";
+				"CLANG_ENABLE_MODULES" = "YES";
+				"ENABLE_USER_SCRIPT_SANDBOXING" = "YES";
+				"SWIFT_COMPILATION_MODE" = "wholemodule";
+				"VALIDATE_PRODUCT" = "YES";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf-with-dsym";
+			};
+			"baseConfigurationReference" = "06CF9B5775BCF621072FED01";
+		};
+		"B70BFAED9452B281FBE6DE10" = {
+			"isa" = "XCConfigurationList";
+			"buildConfigurations" = (
+				"FA9139DD8B03E3F922556BF8",
+				"FFE2104CCFAB79205AC64460",
+			);
+			"defaultConfigurationIsVisible" = "0";
+			"defaultConfigurationName" = "Release";
+		};
+		"46F86FAA6BBF9AC94A7E4595" = {
+			"isa" = "PBXProject";
+			"attributes" = {
+				"BuildIndependentTargetsInParallel" = "1";
+				"LastUpgradeCheck" = "2730";
+			};
+			"buildConfigurationList" = "B70BFAED9452B281FBE6DE10";
+			"developmentRegion" = "ja";
+			"hasScannedForEncodings" = "0";
+			"knownRegions" = (
+				"ja",
+				"Base",
+			);
+			"mainGroup" = "FAD58DE7366495DB4650CFEF";
+			"packageReferences" = (
+				"A46A1BCE0B67C45BEC8F435B",
+			);
+			"preferredProjectObjectVersion" = "77";
+			"productRefGroup" = "86024CAD1E83101D97359D73";
+			"projectDirPath" = "";
+			"projectRoot" = "";
+			"targets" = (
+				"B8C6A01A565421FD41FFAE03",
+				"EEDD3379C5777DD889CA8900",
+				"9990E537C4C6C82C4DE662E8",
+			);
+		};
+	};
+	"rootObject" = "46F86FAA6BBF9AC94A7E4595";
+}

@@ -1,0 +1,101 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import SkkishCore
+
+/// 幅80・高さ54のキーが並ぶ5列4行のフリック面で、空白キー（4列目・1行目）から滑らせる。
+@Suite struct SlideGestureTests {
+    private static let size = CGSize(width: 80, height: 54)
+    private static let frames = (0..<20).map {
+        CGRect(x: CGFloat($0 % 5) * size.width, y: CGFloat($0 / 5) * size.height, width: size.width, height: size.height)
+    }
+    private static let space = 9, a = 1, ka = 2, na = 7, ha = 8
+
+    private static func center(_ key: Int) -> CGPoint { CGPoint(x: frames[key].midX, y: frames[key].midY) }
+
+    /// 60Hzで通知される指の動き。
+    private struct Finger {
+        var gesture = SlideGesture(frames: frames, origin: space, at: center(space), time: 0)
+        var point = center(space)
+        var time = 0.0
+
+        /// - Parameter speed: 1秒あたりの移動量（ポイント）。
+        mutating func move(to end: CGPoint, speed: Double) {
+            let start = point
+            let steps = max(1, Int(hypot(end.x - start.x, end.y - start.y) / speed * 60))
+            for step in 1...steps {
+                let ratio = CGFloat(step) / CGFloat(steps)
+                time += 1 / 60
+                point = CGPoint(x: start.x + (end.x - start.x) * ratio, y: start.y + (end.y - start.y) * ratio)
+                gesture.move(to: point, time: time)
+            }
+        }
+        mutating func move(by offset: CGVector, speed: Double) {
+            move(to: CGPoint(x: point.x + offset.dx, y: point.y + offset.dy), speed: speed)
+        }
+        mutating func pause(_ duration: Double) { time += duration }
+    }
+
+    @Test func stayingOnTheKeyIsATap() {
+        var finger = Finger()
+        finger.move(by: CGVector(dx: -20, dy: 10), speed: 300)
+        #expect(!finger.gesture.isSliding)
+        #expect(finger.gesture.target == nil)
+    }
+
+    @Test(arguments: [a, ka, na, ha])
+    func slidingAndLiftingTypesTheTapCharacter(key: Int) {
+        var finger = Finger()
+        finger.move(to: Self.center(key), speed: 900)
+        #expect(finger.gesture.target == .init(key: key, direction: nil))
+        finger.pause(0.5)
+        finger.move(by: CGVector(dx: 2, dy: 1), speed: 100)
+        #expect(finger.gesture.target == .init(key: key, direction: nil))
+    }
+
+    @Test(arguments: [
+        (CGVector(dx: -45, dy: 0), FlickDirection.left), (CGVector(dx: 0, dy: -45), .up),
+        (CGVector(dx: 45, dy: 0), .right), (CGVector(dx: 0, dy: 45), .down),
+    ])
+    func flickingAfterReachingTheKey(offset: CGVector, direction: FlickDirection) {
+        var finger = Finger()
+        finger.move(to: Self.center(Self.ka), speed: 900)
+        finger.pause(0.08)
+        finger.move(by: offset, speed: 600)
+        #expect(finger.gesture.target == .init(key: Self.ka, direction: direction))
+        // フリックした先で少し止まってから離しても変わらない。
+        finger.pause(0.3)
+        finger.move(by: CGVector(dx: 1, dy: 1), speed: 100)
+        #expect(finger.gesture.target == .init(key: Self.ka, direction: direction))
+    }
+
+    @Test func pausingOnTheWayDoesNotFixTheTarget() {
+        var finger = Finger()
+        finger.move(to: Self.center(Self.ha), speed: 900)
+        finger.pause(0.2)
+        finger.move(to: Self.center(Self.a), speed: 900)
+        #expect(finger.gesture.target == .init(key: Self.a, direction: nil))
+    }
+
+    /// iPhoneの大西配列と同じ小さいキー。途中で止まってから隣のキーへ移っても、離した位置のキーになる。
+    @Test(arguments: [40.0, 54.0])
+    func smallKeysTakeTheKeyUnderTheFinger(height: Double) {
+        let frames = (0..<40).map { CGRect(x: Double($0 % 10) * 39, y: Double($0 / 10) * height, width: 39, height: height) }
+        func center(_ key: Int) -> CGPoint { CGPoint(x: frames[key].midX, y: frames[key].midY) }
+        for (rest, target) in [(13, 12), (13, 3), (13, 14)] {
+            var gesture = SlideGesture(frames: frames, origin: 34, allowsFlick: false, at: center(34), time: 0)
+            gesture.move(to: center(rest), time: 0.1)
+            gesture.move(to: center(rest), time: 0.4)
+            gesture.move(to: center(target), time: 0.45)
+            #expect(gesture.target == .init(key: target, direction: nil))
+        }
+    }
+
+    @Test func returningToTheOriginCancels() {
+        var finger = Finger()
+        finger.move(to: Self.center(Self.na), speed: 900)
+        finger.move(to: Self.center(Self.space), speed: 900)
+        #expect(finger.gesture.isSliding)
+        #expect(finger.gesture.target == nil)
+    }
+}

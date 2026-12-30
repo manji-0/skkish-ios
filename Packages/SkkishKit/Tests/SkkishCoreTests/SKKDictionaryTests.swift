@@ -1,0 +1,163 @@
+import Foundation
+import Testing
+@testable import SkkishCore
+
+private let sample = """
+;; -*- mode: fundamental; coding: euc-jp -*-
+;; okuri-ari entries.
+よm /読/詠;和歌を詠む/
+おくr /送;(send)/贈;(present) 賞を贈る/遅/[り/送/]/
+いt /言/行/
+かんj /感/
+かk /書/
+;; okuri-nasi entries.
+かんじ /漢字/幹事;manager/感じ/
+かんじょう /感情/
+かぶ /株/(株)/
+おくり /送り/
+だい# /第#3/第#1/第#0/第#4/
+#にん /#3人/#0人/
+io /(concat "I\\057O");入出力/(skk-current-date)/
+ほん /本/
+"""
+
+private func makeDictionary() throws -> SKKDictionary {
+    try SKKDictionary(compiled: SKKDictionary.compile(#require(sample.data(using: .japaneseEUC))))
+}
+
+@Suite struct SKKDictionaryTests {
+    @Test func findsEveryEntryInItsOwnSection() throws {
+        let dictionary = try makeDictionary()
+        #expect(dictionary.candidates(for: "かんじ", in: .plain).map(\.word) == ["漢字", "幹事", "感じ"])
+        #expect(dictionary.candidates(for: "かんじ", in: .plain)[1].annotation == "manager")
+        #expect(dictionary.candidates(for: "おくr", in: .okuri).map(\.word) == ["送", "贈", "遅"])
+        #expect(dictionary.candidates(for: "ほん", in: .plain).map(\.word) == ["本"])
+        #expect(dictionary.candidates(for: "よm", in: .okuri).map(\.word) == ["読", "詠"])
+        #expect(dictionary.candidates(for: "おくr", in: .plain).isEmpty)
+        #expect(dictionary.candidates(for: "かん", in: .plain).isEmpty)
+        #expect(dictionary.candidates(for: "んんん", in: .plain).isEmpty)
+    }
+
+    @Test func decodesConcatAndDropsOtherLisp() throws {
+        let dictionary = try makeDictionary()
+        #expect(dictionary.candidates(for: "io", in: .plain) == [SKKCandidate(word: "I/O", annotation: "入出力")])
+        #expect(dictionary.candidates(for: "かぶ", in: .plain).map(\.word) == ["株", "(株)"])
+    }
+
+    @Test func rejectsDataThatIsNotADictionary() {
+        #expect(throws: SKKDictionaryError.self) { try SKKDictionary.compile(Data("<html>404</html>".utf8)) }
+        #expect(throws: SKKDictionaryError.self) { try SKKDictionary(compiled: Data("abc".utf8)) }
+    }
+
+    @Test(arguments: [
+        ("#0", "1024", "1024"), ("#1", "1024", "１０２４"), ("#2", "1024", "一〇二四"), ("#3", "1024", "千二十四"),
+        ("#3", "10000", "一万"), ("#3", "0", "〇"), ("#5", "1024", "壱千弐拾四"), ("#8", "1234567", "1,234,567"), ("#9", "34", "３四"),
+    ])
+    func formatsNumbers(word: String, number: String, expected: String) {
+        #expect(SKKNumber.fill(word, with: [number]) == expected)
+    }
+
+    /// 本物のSKK-JISYO.Lでの確認。`SKK_JISYO_L`に辞書のパスを渡したときだけ動く。
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["SKK_JISYO_L"] != nil))
+    func everyEntryOfTheRealDictionaryIsFound() throws {
+        let path = try #require(ProcessInfo.processInfo.environment["SKK_JISYO_L"])
+        let source = try Data(contentsOf: URL(filePath: path))
+        let dictionary = try SKKDictionary(compiled: SKKDictionary.compile(source))
+        let text = try #require(String(data: source, encoding: .japaneseEUC))
+        var section = SKKDictionary.Section.okuri
+        var count = 0
+        var missing: [String] = []
+        text.enumerateLines { line, _ in
+            if line.hasPrefix(";; okuri-nasi") { section = .plain }
+            guard !line.hasPrefix(";"), let space = line.firstIndex(of: " ") else { return }
+            count += 1
+            let key = String(line[..<space])
+            if dictionary.candidates(for: key, in: section).isEmpty { missing.append(key) }
+        }
+        #expect(count == 175_791)
+        #expect(missing.isEmpty, "\(missing.prefix(10))")
+    }
+}
+
+@Suite struct SKKConverterTests {
+    private let userURL = FileManager.default.temporaryDirectory.appending(path: "SkkishTests-\(UUID().uuidString)/user.json")
+
+    private func makeConverter() throws -> SKKConverter {
+        SKKConverter(dictionary: try makeDictionary(), userDictionary: SKKUserDictionary(url: userURL))
+    }
+
+    private func texts(_ stem: String, okuri: String? = nil) throws -> [String] {
+        try makeConverter().candidates(for: Reading(stem: stem, okuri: okuri)).map(\.text)
+    }
+
+    @Test func explicitOkuriganaUsesOnlyOkuriEntries() throws {
+        #expect(try texts("おく", okuri: "り") == ["送り", "贈り", "遅り", "おくり", "オクリ"])
+        #expect(try texts("い", okuri: "った").prefix(2) == ["言った", "行った"])
+        #expect(try texts("か", okuri: "く").first == "書く")
+    }
+
+    @Test func okuriganaIsInferredWhenNotMarked() throws {
+        #expect(try texts("おくり") == ["送り", "贈り", "遅り", "おくり", "オクリ"])
+        #expect(try texts("よむ").prefix(2) == ["読む", "詠む"])
+        #expect(try texts("かんじ").prefix(3) == ["漢字", "幹事", "感じ"])
+    }
+
+    @Test func numbersFillTheTemplate() throws {
+        #expect(try texts("だい12") == ["第十二", "第１２", "第12", "だい12", "ダイ12"])
+        #expect(try texts("5にん").prefix(2) == ["五人", "5人"])
+    }
+
+    @Test func committedCandidateComesFirstNextTime() throws {
+        let first = try makeConverter()
+        let reading = Reading(stem: "おく", okuri: "る")
+        first.didCommit(try #require(first.candidates(for: reading).first { $0.text == "贈る" }))
+        try first.saveLearning()
+        let second = try makeConverter()
+        #expect(second.candidates(for: Reading(stem: "おく", okuri: "り")).first?.text == "贈り")
+        #expect(second.candidates(for: Reading(stem: "おく", okuri: "り")).first?.annotation == "(present) 賞を贈る")
+        #expect(second.candidates(for: Reading(stem: "かんじ")).first?.text == "漢字")
+    }
+
+    @Test func registeredWordsComeFirstAndPersist() throws {
+        let first = try makeConverter()
+        first.register("幹時", for: Reading(stem: "かんじ"))
+        first.register("ググ", for: Reading(stem: "ぐぐ", okuri: "る"))
+        try first.saveLearning()
+        let second = try makeConverter()
+        #expect(second.candidates(for: Reading(stem: "かんじ")).map(\.text).prefix(2) == ["幹時", "漢字"])
+        #expect(second.candidates(for: Reading(stem: "ぐぐ", okuri: "り")).first?.text == "ググり")
+        #expect(!second.canRegisterWord(for: Reading()))
+    }
+
+    /// 別のアプリで開いたキーボードは、同じ個人辞書をそれぞれのメモリに持つ。
+    @Test func keyboardsOpenAtTheSameTimeKeepEachOthersWords() throws {
+        let reading = Reading(stem: "かんじ")
+        let first = try makeConverter(), second = try makeConverter()
+        first.register("幹時", for: reading)
+        try first.saveLearning()
+        second.register("ホン", for: Reading(stem: "ほん"))
+        second.reloadUserDictionary()
+        #expect(second.candidates(for: reading).first?.text == "幹時")
+        try second.saveLearning()
+        let third = try makeConverter()
+        #expect(third.candidates(for: reading).first?.text == "幹時")
+        #expect(third.candidates(for: Reading(stem: "ほん")).first?.text == "ホン")
+    }
+
+    @Test func brokenUserDictionaryIsKeptAside() throws {
+        let directory = userURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data("broken".utf8).write(to: userURL)
+        let converter = try makeConverter()
+        converter.register("幹時", for: Reading(stem: "かんじ"))
+        try converter.saveLearning()
+        #expect(try makeConverter().candidates(for: Reading(stem: "かんじ")).first?.text == "幹時")
+        let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        #expect(try files.contains { try Data(contentsOf: $0) == Data("broken".utf8) })
+    }
+
+    @Test func worksWithoutADictionary() {
+        let converter = SKKConverter(dictionary: nil, userDictionary: SKKUserDictionary(url: userURL))
+        #expect(converter.candidates(for: Reading(stem: "ほん")).map(\.text) == ["ほん", "ホン"])
+    }
+}
