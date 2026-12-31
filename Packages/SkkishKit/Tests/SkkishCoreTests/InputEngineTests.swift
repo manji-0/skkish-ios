@@ -555,6 +555,20 @@ private final class Editor {
         #expect(editor.marked == marked)
     }
 
+    /// 送り仮名の付く語がなければ、次の文字を待たずに確定して候補を消す。
+    @Test func startKeyCommitsAtOnceWhenNoOkuriganaIsPossible() {
+        type("*かんじ*")
+        #expect(editor.document == "漢字")
+        #expect(editor.engine.candidates.isEmpty)
+        #expect(editor.engine.phase == .composing(Reading()))
+        // 押し間違えたら、もう一度押して取り消し、選び直せる。
+        type("*")
+        #expect(editor.engine.undoableCommit?.text == "漢字")
+        type("*おく*")
+        #expect(editor.engine.phase == .composing(Reading(stem: "おく", okuri: "")))
+        #expect(editor.marked == "奥")
+    }
+
     @Test func theWordCommittedByTheNextOneIsLearnedAndUndoable() {
         type("*かんじ")
         editor.send(.space("　"), .enter)

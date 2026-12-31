@@ -325,7 +325,8 @@ final class KeyboardUITests: XCTestCase {
         flick("さ", dx: -1)
         XCTAssertTrue(candidate("私").waitForExistence(timeout: 10))
         capture("standard-composing")
-        tap("改行")
+        // 前の実行で学習した語が先頭に来ることがあるので、候補を直接選ぶ。
+        candidate("私").tap()
         expectText("私")
         tap("カナ", "ワ")
         expectText("私ワ")
@@ -506,6 +507,15 @@ final class KeyboardUITests: XCTestCase {
         capture("hold-okuri")
         candidate("送り").tap()
         expectText("かか漢字送り")
+        // 送り仮名の付かない語なら、▽を押した時点で確定し、候補が消える。
+        tap("▽変換", "か")
+        flick("わ", dy: -1)
+        flick("さ", dx: -1)
+        tap("小゛゜")
+        XCTAssertTrue(candidate("漢字").waitForExistence(timeout: 10))
+        tap("▽変換")
+        XCTAssertTrue(candidate("漢字").waitForNonExistence(timeout: 5))
+        expectText("かか漢字送り漢字")
     }
 
     func testTutorialInSKKMode() {

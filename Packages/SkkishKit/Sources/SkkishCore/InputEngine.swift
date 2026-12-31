@@ -51,6 +51,8 @@ public struct ConversionCandidate: Equatable, Sendable {
 
 public protocol KanaKanjiConverting: AnyObject {
     func candidates(for reading: Reading) -> [ConversionCandidate]
+    /// この語幹に送り仮名の付く語が1つでもあるか。
+    func hasOkurigana(after stem: String) -> Bool
     /// 直前の`candidates(for:)`が返した候補の確定を学習させる。
     func didCommit(_ candidate: ConversionCandidate)
     func canRegisterWord(for reading: Reading) -> Bool
@@ -62,6 +64,7 @@ public protocol KanaKanjiConverting: AnyObject {
 }
 
 extension KanaKanjiConverting {
+    public func hasOkurigana(after stem: String) -> Bool { false }
     public func canRegisterWord(for reading: Reading) -> Bool { false }
     public func register(_ word: String, for reading: Reading) {}
 }
@@ -361,8 +364,14 @@ public final class InputEngine {
         flushIntoPhase()
         switch phase {
         case .composing(let reading) where !reading.stem.isEmpty && reading.okuri == nil:
-            // 読みの途中では、ここから送り仮名が始まることを示す。
-            compose(Reading(stem: reading.stem, okuri: ""))
+            if preview != nil, !converter.hasOkurigana(after: reading.stem) {
+                // 送り仮名はありえないので、次の文字を待たずに確定して、次の語を始める。
+                finishComposition()
+                compose(Reading())
+            } else {
+                // 読みの途中では、ここから送り仮名が始まることを示す。
+                compose(Reading(stem: reading.stem, okuri: ""))
+            }
         case .composing:
             break
         case .idle, .selecting:

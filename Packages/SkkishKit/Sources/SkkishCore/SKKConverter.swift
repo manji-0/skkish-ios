@@ -191,6 +191,13 @@ public final class SKKConverter: KanaKanjiConverting {
         return results
     }
 
+    public func hasOkurigana(after stem: String) -> Bool {
+        Okurigana.allConsonants.contains { consonant in
+            let key = stem + String(consonant)
+            return !entries(for: key, in: .okuri).isEmpty || !userDictionary.words(for: key, in: .okuri).isEmpty
+        }
+    }
+
     private func isUsuallyKatakana(_ stem: String, _ katakana: String) -> Bool {
         // 「ー」を含む読みでも、「でーたつうしん」のように辞書に語があればそれを優先する。
         let words = entries(for: stem, in: .plain).map(\.word)
@@ -252,6 +259,8 @@ enum Okurigana {
     private static let table: [Character: String] = Dictionary(
         uniqueKeysWithValues: rows.flatMap { row in row.kana.map { ($0, row.consonants) } }
     )
+
+    static let allConsonants = Set(rows.flatMap(\.consonants))
 
     /// 送りあり見出しの末尾に付く子音。「った」のように促音で始まるときは次の文字の子音を使う。
     static func consonants(for okuri: String) -> String {
