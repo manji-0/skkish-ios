@@ -184,6 +184,23 @@ final class KeyboardUITests: XCTestCase {
         XCTAssertEqual(memo.value as? String, "漢字や")
     }
 
+    /// 開いた入力欄の種類に合うモードで始まる。
+    /// Safariは同じページの中で欄を移ったことをキーボードに知らせないので、欄ごとにページを開き直す。
+    func testModeFollowsTheFieldType() throws {
+        choose("通常フリック", "変換開始から入力した文字だけ", "大西配列キーボード", "ダイアラ")
+        let page = try XCTUnwrap(ProcessInfo.processInfo.environment["SKKISH_TEST_PAGE"].flatMap(URL.init(string:)))
+        app = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        for (name, expected) in [("memo", "か"), ("email", "h"), ("amount", "5"), ("url", "h"), ("memo", "か")] {
+            app.open(page)
+            let input = app.webViews.descendants(matching: .any)[name].firstMatch
+            XCTAssertTrue(input.waitForExistence(timeout: 30), app.debugDescription)
+            input.tap()
+            switchToSkkish()
+            XCTAssertTrue(key(expected).waitForExistence(timeout: 5), name)
+            capture("field-\(name)")
+        }
+    }
+
     func testPicksACandidateFromTheList() {
         choose("通常フリック", "変換開始から入力した文字だけ")
         let toggle = app.descendants(matching: .any)["toggle-candidate-list"].firstMatch

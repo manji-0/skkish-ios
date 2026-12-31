@@ -19,6 +19,8 @@ final class KeyboardViewController: UIInputViewController {
     private var dictionaryDate: Date?
     private var isDictionaryMissing = false
     private var face = Face.japanese
+    /// いまの入力欄の種類に合うモード。
+    private var fieldFace = Face.japanese
     private var shift = Shift.off
     private var lastShiftTap = Date.distantPast
 
@@ -103,6 +105,7 @@ final class KeyboardViewController: UIInputViewController {
             makeEngine()
         }
         engine?.endKatakana()
+        followFieldType()
         reloadDictionaries()
         setPanel(.keys)
         reloadLayout()
@@ -360,9 +363,24 @@ final class KeyboardViewController: UIInputViewController {
 
     // MARK: - 文書側の変更
 
+    /// 入力欄の種類が変わったときだけモードを合わせる。同じ種類の欄では、手で選んだモードを保つ。
+    @discardableResult
+    private func followFieldType() -> Bool {
+        guard let next = textDocumentProxy.keyboardType?.face, next != fieldFace else { return false }
+        fieldFace = next
+        guard next != face else { return false }
+        // 変換中の文字列は前の欄のものなので、新しい欄には入れない。
+        engine?.discard()
+        engine?.endKatakana()
+        face = next
+        shift = .off
+        setPanel(.keys)
+        return true
+    }
+
     override func textDidChange(_ textInput: (any UITextInput)?) {
         super.textDidChange(textInput)
-        refreshState()
+        if followFieldType() { reloadLayout() } else { refreshState() }
         checkDocument()
     }
 
@@ -391,6 +409,17 @@ final class KeyboardViewController: UIInputViewController {
                     refreshState()
                 }
             }
+        }
+    }
+}
+
+private extension UIKeyboardType {
+    var face: Face {
+        switch self {
+        case .emailAddress, .URL, .asciiCapable: .alphabet
+        case .numberPad, .decimalPad, .asciiCapableNumberPad, .phonePad, .numbersAndPunctuation: .number
+        case .default, .webSearch, .twitter, .namePhonePad: .japanese
+        @unknown default: .japanese
         }
     }
 }
