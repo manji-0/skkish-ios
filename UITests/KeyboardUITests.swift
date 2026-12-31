@@ -428,4 +428,87 @@ final class KeyboardUITests: XCTestCase {
         capture("number-keyboard")
         expectText("12:30[")
     }
+
+    private func openTutorial() {
+        app.swipeDown()
+        app.buttons["使い方の練習"].firstMatch.tap()
+        app.buttons["練習を始める"].tap()
+        XCTAssertTrue(app.textFields["tutorial-field"].waitForExistence(timeout: 5))
+        switchToSkkish()
+    }
+
+    /// 「できました」が出ることを確かめて、次の課題に進む。
+    private func finishLesson(_ name: String, line: UInt = #line) {
+        let correct = app.descendants(matching: .any)["tutorial-correct"].firstMatch
+        XCTAssertTrue(correct.waitForExistence(timeout: 5), "\(name): \(app.textFields["tutorial-field"].value ?? "")", line: line)
+        capture("tutorial-\(name)")
+        app.buttons["tutorial-next"].tap()
+        XCTAssertTrue(correct.waitForNonExistence(timeout: 5), line: line)
+    }
+
+    private func select(_ text: String) {
+        XCTAssertTrue(candidate(text).waitForExistence(timeout: 10))
+        for _ in 0..<10 where !candidate(text).isSelected { tap("空白") }
+    }
+
+    func testTutorialInSKKMode() {
+        choose("通常フリック", "変換開始から入力した文字だけ", "大西配列キーボード", "ダイアラ")
+        openTutorial()
+        let correct = app.descendants(matching: .any)["tutorial-correct"].firstMatch
+        // 変換の途中でとばしても、読みが次の課題に残らない。
+        tap("▽変換", "か")
+        app.buttons["tutorial-next"].tap()
+        Thread.sleep(forTimeInterval: 1)
+        tap("な")
+        XCTAssertEqual(app.textFields["tutorial-field"].value as? String, "な")
+        tap("⌫")
+
+        tap("▽変換", "か")
+        flick("わ", dy: -1)
+        flick("さ", dx: -1)
+        tap("小゛゜")
+        select("漢字")
+        // 選んだだけでは、まだできたことにしない。
+        XCTAssertFalse(correct.exists)
+        capture("tutorial-selecting")
+        tap("改行")
+        finishLesson("convert")
+
+        tap("▽変換")
+        flick("あ", dy: 1)
+        flick("か", dy: -1)
+        tap("▽変換")
+        flick("ら", dx: -1)
+        select("送り")
+        tap("ま")
+        flick("さ", dy: -1)
+        finishLesson("okuri")
+
+        flick("ABC", dy: 1)
+        tap("カ", "ナ")
+        flick("ABC", dy: 1)
+        tap("た", "小゛゜")
+        finishLesson("katakana")
+
+        let space = key("空白").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        space.press(forDuration: 0.02, thenDragTo: space.withOffset(CGVector(dx: -22, dy: 0)))
+        tap("な")
+        finishLesson("cursor")
+
+        tap("ABC", "h", "i", "123", "1", "あいう", "か")
+        XCTAssertTrue(correct.waitForExistence(timeout: 5))
+        app.buttons["tutorial-next"].tap()
+        XCTAssertTrue(app.buttons["使い方の練習"].waitForExistence(timeout: 5))
+    }
+
+    func testTutorialInStandardModeWithRomaji() {
+        choose("大西配列キーボード（ローマ字入力）", "入力した文字すべて", "小西配列フリック", "専用キーボード")
+        openTutorial()
+        tap("k", "a", "n", "j", "i")
+        select("漢字")
+        tap("改行")
+        finishLesson("standard-convert")
+        tap("カナ", "k", "a", "n", "a", "かな", "d", "a", "改行")
+        finishLesson("standard-katakana")
+    }
 }

@@ -12,6 +12,9 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    NavigationLink("使い方の練習") { TutorialView(settings: settings, installer: installer) }
+                }
                 Section("試し入力") {
                     TextField("ここに入力", text: $tryout, axis: .vertical)
                         .focused($isTryingOut)
