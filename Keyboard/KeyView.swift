@@ -3,6 +3,8 @@ import UIKit
 
 /// キー1個の表示。タッチは`KeyPadView`がまとめて扱う。
 final class KeyView: UIView {
+    static let cornerRadius: CGFloat = 8
+
     let key: Key
     private let face = UIView()
     private let label = UILabel()
@@ -44,7 +46,8 @@ final class KeyView: UIView {
         if isTransform { title = "小" }
         super.init(frame: .zero)
         isUserInteractionEnabled = false
-        face.layer.cornerRadius = 6
+        face.layer.cornerRadius = Self.cornerRadius
+        face.layer.cornerCurve = .continuous
         face.layer.shadowOffset = CGSize(width: 0, height: 1)
         face.layer.shadowOpacity = 0.25
         face.layer.shadowRadius = 0
@@ -53,6 +56,11 @@ final class KeyView: UIView {
         label.adjustsFontSizeToFitWidth = true
         label.minimumScaleFactor = 0.5
         label.font = .systemFont(ofSize: key.role == .character ? 22 : 15)
+        if let name = Self.symbolName(of: key), let image = UIImage(
+            systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: key.role == .function ? 13 : 18)
+        ) {
+            label.attributedText = NSAttributedString(attachment: NSTextAttachment(image: image))
+        }
         addSubview(face)
         face.addSubview(label)
         hints.values.forEach(face.addSubview)
@@ -100,6 +108,18 @@ final class KeyView: UIView {
         face.backgroundColor = isActive ? .systemBlue : (isPressed ? pressed : normal)
         label.textColor = isActive ? .white : .label
         hints.values.forEach { $0.textColor = isActive ? .white : .secondaryLabel }
+    }
+
+    /// 字体によって大きさや色が変わる記号は、文字ではなくSF Symbolsで描く。
+    private static func symbolName(of key: Key) -> String? {
+        switch key.tap.label {
+        case "⌫": "delete.left"
+        case "🌐": "globe"
+        case "◀": "arrowtriangle.left.fill"
+        case "▶": "arrowtriangle.right.fill"
+        case "◀▶": "arrow.left.and.right"
+        default: nil
+        }
     }
 
     private static func spokenName(of key: Key) -> String {

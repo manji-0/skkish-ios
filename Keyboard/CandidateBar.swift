@@ -13,11 +13,11 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
     enum Accessory {
         case register, openWordList, closeWordList
 
-        var title: String {
+        var symbol: String {
             switch self {
-            case .register: "登録"
-            case .openWordList: "登録語"
-            case .closeWordList: "閉じる"
+            case .register: "plus"
+            case .openWordList: "character.book.closed"
+            case .closeWordList: "xmark"
             }
         }
         var spokenName: String {
@@ -43,7 +43,9 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
     private let hintLabel = UILabel()
     private let collection: UICollectionView
     private let accessoryButton = UIButton(type: .system)
-    private static let accessoryWidth: CGFloat = 74
+    private static let accessoryWidth: CGFloat = 52
+    /// 左端の候補の選択表示を、外枠の角から離す。
+    private static let leadingInset: CGFloat = 5
     private let listButton = UIButton(type: .system)
     private static let listButtonWidth: CGFloat = 44
     private var isListOpen = false
@@ -55,6 +57,7 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
         let layout = UICollectionViewFlowLayout()
         layout.scrollDirection = .horizontal
         layout.minimumLineSpacing = 0
+        layout.sectionInset.left = Self.leadingInset
         collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
         super.init(frame: frame)
         collection.backgroundColor = .clear
@@ -103,34 +106,37 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
         separator.isHidden = listButton.isHidden
         separator.frame = CGRect(x: toggle.minX, y: 12, width: 1, height: bounds.height - 24)
         collection.frame = list
-        hintLabel.frame = list.insetBy(dx: 14, dy: 0)
+        hintLabel.frame = list.insetBy(dx: Self.leadingInset + 12, dy: 0)
         undoButton.frame = CGRect(
-            x: 4, y: 0, width: min(undoButton.intrinsicContentSize.width, list.width - 4), height: bounds.height
+            x: 0, y: 0, width: min(undoButton.intrinsicContentSize.width, list.width), height: bounds.height
         )
     }
 
-    /// 押せる範囲は行の高さいっぱいのまま、背景だけを小さいカプセル型にする。
-    private static func capsule(_ title: String, symbol: String?, leading: CGFloat = 4, trailing: CGFloat = 8) -> UIButton.Configuration {
+    /// キーボードの外枠の角に近いので、形がぶつからないように背景を付けない。
+    private static func symbol(_ name: String) -> UIButton.Configuration {
         var configuration = UIButton.Configuration.plain()
-        configuration.attributedTitle = AttributedString(
-            title, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 14, weight: .medium)])
-        )
-        if let symbol {
-            configuration.image = UIImage(systemName: symbol)
-            configuration.preferredSymbolConfigurationForImage = .init(pointSize: 11, weight: .semibold)
-            configuration.imagePadding = 3
-        }
+        configuration.image = UIImage(systemName: name)
+        configuration.preferredSymbolConfigurationForImage = .init(pointSize: 17, weight: .regular)
         configuration.baseForegroundColor = .label
-        configuration.contentInsets = .init(top: 0, leading: leading, bottom: 0, trailing: trailing)
+        configuration.contentInsets = .zero
+        return configuration
+    }
+
+    private static func undoConfiguration(_ text: String) -> UIButton.Configuration {
+        var configuration = symbol("arrow.uturn.backward")
+        configuration.preferredSymbolConfigurationForImage = .init(pointSize: 14, weight: .regular)
+        configuration.imageColorTransformer = .init { _ in .secondaryLabel }
+        configuration.imagePadding = 6
+        configuration.attributedTitle = AttributedString(
+            text, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 18)])
+        )
         configuration.titleLineBreakMode = .byTruncatingTail
-        configuration.background.backgroundColor = .tertiarySystemFill
-        configuration.background.cornerRadius = 15
-        configuration.background.backgroundInsets = .init(top: 7, leading: 2, bottom: 7, trailing: 6)
+        configuration.contentInsets = .init(top: 0, leading: leadingInset + 12, bottom: 0, trailing: 12)
         return configuration
     }
 
     private func overflows(_ width: CGFloat) -> Bool {
-        var total: CGFloat = 0
+        var total = Self.leadingInset
         return candidates.contains { candidate in
             total += CandidateCell.width(of: candidate)
             return total > width
@@ -145,26 +151,20 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
         if undoTitle != self.undoTitle {
             self.undoTitle = undoTitle
             undoButton.isHidden = undoTitle == nil
-            undoButton.configuration = undoTitle.map {
-                Self.capsule($0, symbol: "arrow.uturn.backward", leading: 14, trailing: 18)
-            }
+            undoButton.configuration = undoTitle.map(Self.undoConfiguration)
             undoButton.accessibilityLabel = undoTitle.map { "\($0)の確定を取り消す" }
             setNeedsLayout()
         }
         if isListOpen != self.isListOpen || listButton.configuration == nil {
             self.isListOpen = isListOpen
-            var configuration = UIButton.Configuration.plain()
-            configuration.image = UIImage(systemName: isListOpen ? "chevron.up" : "chevron.down")
-            configuration.preferredSymbolConfigurationForImage = .init(pointSize: 15, weight: .medium)
-            configuration.baseForegroundColor = .label
-            listButton.configuration = configuration
+            listButton.configuration = Self.symbol(isListOpen ? "chevron.up" : "chevron.down")
             listButton.accessibilityLabel = isListOpen ? "候補の一覧を閉じる" : "候補の一覧"
             setNeedsLayout()
         }
         if accessory != self.accessory {
             self.accessory = accessory
             accessoryButton.isHidden = accessory == nil
-            accessoryButton.configuration = accessory.map { Self.capsule($0.title, symbol: $0 == .register ? "plus" : nil) }
+            accessoryButton.configuration = accessory.map { Self.symbol($0.symbol) }
             accessoryButton.accessibilityLabel = accessory?.spokenName
             accessoryButton.accessibilityIdentifier = accessory?.identifier
             setNeedsLayout()
@@ -219,7 +219,6 @@ final class CandidateCell: UICollectionViewCell {
     override init(frame: CGRect) {
         super.init(frame: frame)
         label.textAlignment = .center
-        label.layer.cornerRadius = 8
         label.layer.masksToBounds = true
         contentView.addSubview(label)
         isAccessibilityElement = true
@@ -230,7 +229,8 @@ final class CandidateCell: UICollectionViewCell {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        label.frame = contentView.bounds.insetBy(dx: 3, dy: 5)
+        label.frame = contentView.bounds.insetBy(dx: 3, dy: 6)
+        label.layer.cornerRadius = label.bounds.height / 2
     }
 
     static func width(of candidate: ConversionCandidate) -> CGFloat {

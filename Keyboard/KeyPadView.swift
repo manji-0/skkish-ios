@@ -28,7 +28,8 @@ final class KeyPadView: UIView {
         bubble.adjustsFontSizeToFitWidth = true
         bubble.backgroundColor = .systemBlue
         bubble.textColor = .white
-        bubble.layer.cornerRadius = 8
+        bubble.layer.cornerRadius = KeyView.cornerRadius
+        bubble.layer.cornerCurve = .continuous
         bubble.layer.masksToBounds = true
         bubble.isHidden = true
         bubble.isAccessibilityElement = false
