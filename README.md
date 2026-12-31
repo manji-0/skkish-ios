@@ -1,5 +1,7 @@
 # Skkish
 
+![変換したいところだけ、変換する。SKK方式で日本語を打てるiPhone・iPad用キーボード](docs/intro-1.png)
+
 iPhone / iPad用のキーボードです。日本語・英字・数字の3つのモードを、キーで直接切り替えます。
 日本語モードの`ABC`キーは、タップで英字モード、上フリックで数字モード、下フリックで後述のカナモードに移ります。英字モードと数字モードでは、同じ位置のキーで互いに移ります。
 
@@ -13,6 +15,8 @@ Safariは同じページの中で欄を移ったことをキーボードに知�
 | 数字 | ダイアラ | 専用キーボード |
 
 アプリの「使い方の練習」では、いまの設定に合う操作を、実際のキーボードで打ちながら試せます。
+
+![選べる配列。かなフリック、大西配列、小西配列、ダイアラ](docs/intro-2.png)
 
 ## 日本語モード
 
@@ -97,3 +101,12 @@ xcodebuild build-for-testing -project Skkish.xcodeproj -scheme Skkish \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData
 Scripts/uitest.sh "<シミュレータ名>" build/result.xcresult
 ```
+
+## ライセンス
+
+このリポジトリのコードは[MITライセンス](LICENSE)です。次のものは、それぞれのライセンスに従います。
+
+- ビルド済みのMozcと、その辞書: `App`にある各ライセンスの文書
+- 専門用語の一覧（`Keyboard/terms.compiled`、`Mozc/terms.txt`）: CC BY-SA 4.0
+
+大西配列と小西配列は、大西拓磨氏の考案によるものです。
