@@ -485,6 +485,85 @@ private final class Editor {
 }
 
 /// 実際のキー配列にあるすべての入力をでたらめな順に打ち、状態が壊れないことを確かめる。
+@Suite struct UndoCommitTests {
+    private let editor: Editor
+
+    init() throws { editor = try Editor(dictionary: "aおくr /送/贈/\nかんじ /漢字/感じ/\n") }
+
+    private func typeOkuri() {
+        editor.kana("を")
+        editor.send(.startConversion)
+        editor.kana("おく")
+        editor.send(.startConversion)
+        editor.kana("り")
+    }
+    private func undo() { editor.apply(editor.engine.undoCommit()) }
+
+    @Test func anotherCandidateReplacesTheWordAndKeepsWhatFollowed() {
+        typeOkuri()
+        editor.kana("ます")
+        #expect(editor.document == "を送ります")
+        undo()
+        #expect(editor.document == "を")
+        #expect(editor.marked == "送ります")
+        editor.send(.space("　"))
+        #expect(editor.marked == "贈ります")
+        editor.kana("か")
+        #expect(editor.document == "を贈りますか")
+        undo()
+        #expect(editor.marked == "贈りますか")
+        editor.send(.enter)
+        #expect(editor.document == "を贈りますか")
+        #expect(editor.marked.isEmpty)
+    }
+
+    @Test func theReadingCanBeCorrectedOrDeleted() {
+        typeOkuri()
+        editor.kana("ま")
+        undo()
+        editor.send(.backspace)
+        #expect(editor.marked == "おくりま")
+        for _ in 0..<4 { editor.send(.backspace) }
+        editor.send(.backspace)
+        #expect(editor.document == "をま")
+        #expect(editor.marked.isEmpty)
+    }
+
+    @Test func deletingWhatFollowedKeepsTheCommitUndoable() {
+        typeOkuri()
+        editor.kana("ま")
+        editor.send(.backspace)
+        undo()
+        #expect(editor.document == "を")
+        #expect(editor.marked == "送り")
+        editor.send(.enter, .backspace)
+        #expect(editor.engine.undoableCommit == nil)
+        #expect(editor.document == "を送")
+    }
+
+    @Test(arguments: [InputAction.cursor(-1), .enter, .text("12345678901")])
+    func movingAwayForgetsTheCommit(action: InputAction) {
+        typeOkuri()
+        editor.send(.enter)
+        #expect(editor.engine.undoableCommit != nil)
+        editor.send(action)
+        #expect(editor.engine.undoableCommit == nil)
+        let document = editor.document
+        undo()
+        #expect(editor.document == document)
+    }
+
+    @Test func aPartialConversionIsUndoneOnItsOwn() {
+        let editor = Editor(.standard)
+        editor.kana("かんじほん")
+        editor.select("漢字")
+        editor.select("本")
+        editor.apply(editor.engine.undoCommit())
+        #expect(editor.document == "漢字")
+        #expect(editor.marked == "本")
+    }
+}
+
 @Suite struct RandomInputTests {
     /// 失敗を再現できるように、種から決まる乱数を使う。
     private struct SeededGenerator: RandomNumberGenerator {
@@ -533,15 +612,19 @@ private final class Editor {
             if Double.random(in: 0..<1, using: &random) < typing {
                 editor.send(try #require(typed.randomElement(using: &random)))
             } else {
-                switch Int.random(in: 0..<8, using: &random) {
+                switch Int.random(in: 0..<9, using: &random) {
                 case 0: editor.apply(engine.selectCandidate(at: Int.random(in: 0..<6, using: &random)))
                 case 1: editor.apply(engine.toggleKatakana())
                 case 2: editor.apply(engine.startRegistration())
                 case 3: editor.apply(engine.commitComposition())
+                case 4: editor.apply(engine.undoCommit())
                 default: editor.send(try #require(Self.actions.randomElement(using: &random)))
                 }
             }
             try #require(editor.marked == engine.markedText, "手順\(step)")
+            if let commit = engine.undoableCommit {
+                try #require(editor.document.hasSuffix(commit.documentText), "手順\(step)")
+            }
             switch engine.phase {
             case .idle: try #require(engine.candidates.isEmpty, "手順\(step)")
             case .composing(let reading): try #require(reading.kana.isEmpty || !engine.candidates.isEmpty, "手順\(step)")

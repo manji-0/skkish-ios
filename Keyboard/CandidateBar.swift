@@ -7,6 +7,7 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
     var onSelect: ((Int) -> Void)?
     var onAccessory: ((Accessory) -> Void)?
     var onToggleList: (() -> Void)?
+    var onUndo: (() -> Void)?
 
     /// 右端に固定するボタン。
     enum Accessory {
@@ -47,6 +48,8 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
     private static let listButtonWidth: CGFloat = 44
     private var isListOpen = false
     private let separator = UIView()
+    private let undoButton = UIButton(type: .system)
+    private var undoTitle: String?
 
     override init(frame: CGRect) {
         let layout = UICollectionViewFlowLayout()
@@ -78,6 +81,10 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
         listButton.accessibilityIdentifier = "toggle-candidate-list"
         listButton.addAction(UIAction { [weak self] _ in self?.onToggleList?() }, for: .touchUpInside)
         addSubview(listButton)
+        undoButton.isHidden = true
+        undoButton.accessibilityIdentifier = "undo-commit"
+        undoButton.addAction(UIAction { [weak self] _ in self?.onUndo?() }, for: .touchUpInside)
+        addSubview(undoButton)
         separator.backgroundColor = .separator
         addSubview(separator)
     }
@@ -97,22 +104,25 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
         separator.frame = CGRect(x: toggle.minX, y: 12, width: 1, height: bounds.height - 24)
         collection.frame = list
         hintLabel.frame = list.insetBy(dx: 14, dy: 0)
+        undoButton.frame = CGRect(
+            x: 4, y: 0, width: min(undoButton.intrinsicContentSize.width, list.width - 4), height: bounds.height
+        )
     }
 
     /// 押せる範囲は行の高さいっぱいのまま、背景だけを小さいカプセル型にする。
-    private static func configuration(for accessory: Accessory) -> UIButton.Configuration {
+    private static func capsule(_ title: String, symbol: String?, leading: CGFloat = 4, trailing: CGFloat = 8) -> UIButton.Configuration {
         var configuration = UIButton.Configuration.plain()
         configuration.attributedTitle = AttributedString(
-            accessory.title, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 14, weight: .medium)])
+            title, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 14, weight: .medium)])
         )
-        if accessory == .register {
-            configuration.image = UIImage(systemName: "plus")
+        if let symbol {
+            configuration.image = UIImage(systemName: symbol)
             configuration.preferredSymbolConfigurationForImage = .init(pointSize: 11, weight: .semibold)
             configuration.imagePadding = 3
         }
         configuration.baseForegroundColor = .label
-        configuration.contentInsets = .init(top: 0, leading: 4, bottom: 0, trailing: 8)
-        configuration.titleLineBreakMode = .byClipping
+        configuration.contentInsets = .init(top: 0, leading: leading, bottom: 0, trailing: trailing)
+        configuration.titleLineBreakMode = .byTruncatingTail
         configuration.background.backgroundColor = .tertiarySystemFill
         configuration.background.cornerRadius = 15
         configuration.background.backgroundInsets = .init(top: 7, leading: 2, bottom: 7, trailing: 6)
@@ -128,9 +138,19 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
     }
 
     func show(
-        _ candidates: [ConversionCandidate], selected: Int?, hint: String, accessory: Accessory?, isListOpen: Bool
+        _ candidates: [ConversionCandidate], selected: Int?, hint: String, accessory: Accessory?, isListOpen: Bool,
+        undoTitle: String?
     ) {
-        hintLabel.text = hint
+        hintLabel.text = undoTitle == nil ? hint : ""
+        if undoTitle != self.undoTitle {
+            self.undoTitle = undoTitle
+            undoButton.isHidden = undoTitle == nil
+            undoButton.configuration = undoTitle.map {
+                Self.capsule($0, symbol: "arrow.uturn.backward", leading: 14, trailing: 18)
+            }
+            undoButton.accessibilityLabel = undoTitle.map { "\($0)の確定を取り消す" }
+            setNeedsLayout()
+        }
         if isListOpen != self.isListOpen || listButton.configuration == nil {
             self.isListOpen = isListOpen
             var configuration = UIButton.Configuration.plain()
@@ -144,7 +164,7 @@ final class CandidateBar: UIView, UICollectionViewDataSource, UICollectionViewDe
         if accessory != self.accessory {
             self.accessory = accessory
             accessoryButton.isHidden = accessory == nil
-            accessoryButton.configuration = accessory.map(Self.configuration)
+            accessoryButton.configuration = accessory.map { Self.capsule($0.title, symbol: $0 == .register ? "plus" : nil) }
             accessoryButton.accessibilityLabel = accessory?.spokenName
             accessoryButton.accessibilityIdentifier = accessory?.identifier
             setNeedsLayout()

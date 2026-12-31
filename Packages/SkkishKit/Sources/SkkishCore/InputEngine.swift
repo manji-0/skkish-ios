@@ -70,6 +70,17 @@ public struct WordRegistration: Equatable, Sendable {
     public fileprivate(set) var word = ""
 }
 
+/// 直前に確定した変換。確定を取り消して、選び直すために覚えておく。
+public struct CommittedConversion: Equatable, Sendable {
+    public let reading: Reading
+    public let text: String
+    /// 確定のあとに続けて入力した文字列。
+    public fileprivate(set) var tail = ""
+
+    /// 文書のカーソルの直前にあるはずの文字列。
+    public var documentText: String { text + tail }
+}
+
 /// キー入力のうち、文書や変換状態に作用するもの。
 public enum InputAction: Hashable, Sendable {
     case kana(String)
@@ -111,6 +122,12 @@ public final class InputEngine {
     public let mode: ConversionMode
     /// 打ったかなを、どの変換モードでもカタカナで直接確定する。SKKモードの変換開始は使える。
     public private(set) var isKatakana = false
+
+    /// 取り消せる確定。離れた場所を書き換えないように、少し打ち進めたら忘れる。
+    private var lastCommit: CommittedConversion?
+    private static let maximumTailLength = 10
+    /// 確定を取り消したとき、その後ろにあった文字列。変換を終えるまで未確定文字列の末尾に付け、終えたら戻す。
+    private var restoredTail = ""
 
     private let converter: any KanaKanjiConverting
     private var romaji = RomajiConverter()
@@ -161,7 +178,7 @@ public final class InputEngine {
     }
 
     public var canRegisterWord: Bool {
-        guard registration == nil, phase != .idle else { return false }
+        guard registration == nil, phase != .idle, restoredTail.isEmpty else { return false }
         return converter.canRegisterWord(for: candidateReading)
     }
 
@@ -172,8 +189,32 @@ public final class InputEngine {
             _ = romaji.finish()
             setIdle()
             registration = WordRegistration(reading: candidateReading)
+            lastCommit = nil
         }
     }
+
+    public var undoableCommit: CommittedConversion? {
+        phase == .idle && registration == nil ? lastCommit : nil
+    }
+
+    /// 直前の確定を取り消し、候補を選んでいる状態に戻す。続けて入力した文字列は残す。
+    public func undoCommit() -> [DocumentEdit] {
+        perform {
+            guard undoableCommit != nil else { return }
+            insertKana(romaji.finish())
+            guard let commit = lastCommit else { return }
+            for _ in commit.documentText { edits.append(.deleteBackward) }
+            lastCommit = nil
+            restoredTail = commit.tail
+            compose(commit.reading)
+            if let index = candidates.firstIndex(where: { $0.text == commit.text }) {
+                phase = .selecting(commit.reading, index: index)
+            }
+        }
+    }
+
+    /// 文書が外から変えられて、確定した文字列がカーソルの直前にないときに呼ぶ。
+    public func forgetCommit() { lastCommit = nil }
 
     /// 読みの入力中なら、読みをカタカナで確定する。そうでなければ、カナモードを切り替える。
     public func toggleKatakana() -> [DocumentEdit] {
@@ -200,6 +241,7 @@ public final class InputEngine {
     public func commitAll() -> [DocumentEdit] {
         perform {
             finishComposition()
+            lastCommit = nil
             guard let reading = registration?.reading else { return }
             registration = nil
             insert(reading.kana)
@@ -209,7 +251,9 @@ public final class InputEngine {
     /// 文書側で未確定文字列が失われたときに、編集を出さずに状態だけを捨てる。
     public func discard() {
         _ = romaji.finish()
+        restoredTail = ""
         setIdle()
+        lastCommit = nil
         registration = nil
         markedText = ""
     }
@@ -329,7 +373,10 @@ public final class InputEngine {
     private func moveCursor(_ offset: Int) {
         switch phase {
         case .idle:
-            if romaji.pending.isEmpty, registration == nil { edits.append(.moveCursor(offset)) }
+            if romaji.pending.isEmpty, registration == nil {
+                edits.append(.moveCursor(offset))
+                lastCommit = nil
+            }
         case .selecting(let reading, let index):
             let count = candidates.count
             phase = .selecting(reading, index: ((index + offset) % count + count) % count)
@@ -367,6 +414,8 @@ public final class InputEngine {
         if phase != .idle { converter.endComposition() }
         phase = .idle
         candidates = []
+        insert(restoredTail)
+        restoredTail = ""
     }
 
     private func commitSelection() {
@@ -379,6 +428,10 @@ public final class InputEngine {
         insert(candidate.text)
         converter.didCommit(candidate)
         let rest = String(reading.kana.dropFirst(candidate.consumed))
+        if registration == nil {
+            let converted = rest.isEmpty ? reading : Reading(stem: String(reading.kana.prefix(candidate.consumed)))
+            lastCommit = CommittedConversion(reading: converted, text: candidate.text)
+        }
         if rest.isEmpty { setIdle() } else { compose(Reading(stem: rest)) }
     }
 
@@ -421,13 +474,24 @@ public final class InputEngine {
 
     private func insert(_ text: String) {
         guard !text.isEmpty else { return }
-        if registration != nil { registration?.word += text } else { edits.append(.insert(text)) }
+        guard registration == nil else {
+            registration?.word += text
+            return
+        }
+        edits.append(.insert(text))
+        lastCommit?.tail += text
+        if let tail = lastCommit?.tail, tail.count > Self.maximumTailLength || tail.contains("\n") { lastCommit = nil }
     }
 
     private func insertKana(_ kana: String) { insert(isKatakana ? kana.katakana : kana) }
 
     private func deleteBackward() {
-        if registration != nil { _ = registration?.word.popLast() } else { edits.append(.deleteBackward) }
+        guard registration == nil else {
+            _ = registration?.word.popLast()
+            return
+        }
+        edits.append(.deleteBackward)
+        if lastCommit?.tail.popLast() == nil { lastCommit = nil }
     }
 
     private func perform(_ body: () -> Void) -> [DocumentEdit] {
@@ -454,9 +518,9 @@ public final class InputEngine {
         case .idle:
             romaji.pending
         case .composing(let reading):
-            reading.kana + romaji.pending
+            reading.kana + romaji.pending + restoredTail
         case .selecting(let reading, let index):
-            candidates[index].text + reading.kana.dropFirst(candidates[index].consumed) + romaji.pending
+            candidates[index].text + reading.kana.dropFirst(candidates[index].consumed) + romaji.pending + restoredTail
         }
     }
 }

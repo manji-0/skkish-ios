@@ -28,7 +28,7 @@ final class KeyboardViewController: UIInputViewController {
     private let candidateList = CandidateListView()
     private var panel = Panel.keys
     private var heightConstraint: NSLayoutConstraint?
-    private var markedTextCheck: Task<Void, Never>?
+    private var documentCheck: Task<Void, Never>?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -43,6 +43,16 @@ final class KeyboardViewController: UIInputViewController {
             guard let self else { return }
             setPanel(panel == .candidateList ? .keys : .candidateList)
             refreshState()
+        }
+        candidateBar.onUndo = { [weak self] in
+            guard let self, let engine else { return }
+            apply(engine.undoCommit())
+            // 英字や数字に移ったあとでも、日本語のキーで選び直せるようにする。
+            if face != .japanese {
+                face = .japanese
+                shift = .off
+                reloadLayout()
+            }
         }
         candidateList.onSelect = { [weak self] index in
             guard let self, let engine else { return }
@@ -239,7 +249,8 @@ final class KeyboardViewController: UIInputViewController {
         }
         candidateBar.show(
             panel == .candidateList ? [] : engine.candidates, selected: panel == .candidateList ? nil : selected,
-            hint: hint, accessory: accessory(for: engine), isListOpen: panel == .candidateList
+            hint: hint, accessory: accessory(for: engine), isListOpen: panel == .candidateList,
+            undoTitle: panel == .keys ? engine.undoableCommit?.text : nil
         )
         pad.setTitles([.space: titles.space, .enter: titles.enter, .startConversion: titles.start])
         pad.isConversionActive = settings.mode == .skk && phase != .idle
@@ -329,7 +340,7 @@ final class KeyboardViewController: UIInputViewController {
     private func apply(_ edits: [DocumentEdit]) {
         // 前の通知で予約した確認が、これから変える未確定文字列を古い文脈と比べないようにする。
         // 文脈は文書側の通知があるまで更新されないので、ここで予約し直してはいけない。
-        markedTextCheck?.cancel()
+        documentCheck?.cancel()
         for edit in edits {
             switch edit {
             case .setMarked(let text):
@@ -352,26 +363,33 @@ final class KeyboardViewController: UIInputViewController {
     override func textDidChange(_ textInput: (any UITextInput)?) {
         super.textDidChange(textInput)
         refreshState()
-        discardIfMarkedTextWasLost()
+        checkDocument()
     }
 
     override func selectionDidChange(_ textInput: (any UITextInput)?) {
         super.selectionDidChange(textInput)
-        discardIfMarkedTextWasLost()
+        checkDocument()
     }
 
     /// 自分の編集でもこの通知は届き、文脈は遅れて更新される。落ち着くのを待ってから、
-    /// 未確定文字列が文書に残っているかどうかで外部の変更を見分ける。
-    private func discardIfMarkedTextWasLost() {
-        markedTextCheck?.cancel()
-        guard let engine, !engine.markedText.isEmpty else { return }
-        markedTextCheck = Task { [weak self] in
+    /// 未確定文字列や直前に確定した文字列が文書に残っているかどうかで外部の変更を見分ける。
+    private func checkDocument() {
+        documentCheck?.cancel()
+        guard let engine, !engine.markedText.isEmpty || engine.undoableCommit != nil else { return }
+        documentCheck = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled, let self else { return }
             let context = textDocumentProxy.documentContextBeforeInput ?? ""
             if !engine.markedText.isEmpty, !context.hasSuffix(engine.markedText) {
                 engine.discard()
                 refreshState()
+            } else if let commit = engine.undoableCommit, engine.markedText.isEmpty {
+                // 文脈は途中で切れることがあるので、短いときは届いた分だけを比べる。
+                let expected = commit.documentText
+                if context.isEmpty || !(context.hasSuffix(expected) || expected.hasSuffix(context)) {
+                    engine.forgetCommit()
+                    refreshState()
+                }
             }
         }
     }

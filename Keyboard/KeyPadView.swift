@@ -145,15 +145,21 @@ final class KeyPadView: UIView {
     }
 
     private func startRepeatingIfNeeded(_ touch: UITouch) {
+        let isBackspace: Bool
         switch tracker.selection(for: touch)?.option.command {
-        case .input(.backspace), .input(.cursor): break
+        case .input(.backspace): isBackspace = true
+        case .input(.cursor): isBackspace = false
         default: return
         }
         repeating = (touch, Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(450))
+            var count = 0
             while !Task.isCancelled {
                 self?.repeatInput(of: touch)
-                try? await Task.sleep(for: .milliseconds(80))
+                count += 1
+                // 長い文をすぐ消せるように、押し続けるほど速くする。カーソルは行き過ぎないように一定にする。
+                let interval = isBackspace && count > 30 ? 25 : isBackspace && count > 10 ? 45 : 80
+                try? await Task.sleep(for: .milliseconds(interval))
             }
         })
     }

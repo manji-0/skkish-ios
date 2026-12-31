@@ -209,6 +209,41 @@ final class KeyboardUITests: XCTestCase {
         expectText("コウか")
     }
 
+    func testUndoesACommit() {
+        choose("通常フリック", "変換開始から入力した文字だけ")
+        tap("▽変換")
+        flick("あ", dy: 1)
+        flick("か", dy: -1)
+        tap("▽変換")
+        flick("ら", dx: -1)
+        XCTAssertTrue(candidate("送り").waitForExistence(timeout: 10))
+        candidate("送り").tap()
+        tap("ま")
+        expectText("送りま")
+        let undo = app.descendants(matching: .any)["undo-commit"].firstMatch
+        // 文書から文脈が届いたあとも、取り消せること。
+        Thread.sleep(forTimeInterval: 1.5)
+        capture("undo")
+        undo.tap()
+        XCTAssertTrue(candidate("贈り").waitForExistence(timeout: 5))
+        capture("undone")
+        candidate("贈り").tap()
+        expectText("贈りま")
+        undo.tap()
+        candidate("送り").tap()
+        expectText("送りま")
+        // カーソルを動かすと、取り消しの対象がなくなる。
+        XCTAssertTrue(undo.exists)
+        tap("◀")
+        XCTAssertTrue(undo.waitForNonExistence(timeout: 5))
+
+        // 離すまで消し続ける。
+        tap("▶")
+        for _ in 0..<12 { tap("な") }
+        key("⌫").press(forDuration: 2.5)
+        expectText("")
+    }
+
     func testKatakanaMode() {
         choose("通常フリック", "変換開始から入力した文字だけ")
         flick("ABC", dy: 1)
