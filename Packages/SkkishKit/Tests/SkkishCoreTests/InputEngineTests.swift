@@ -9,9 +9,9 @@ private final class FakeConverter: KanaKanjiConverting {
 
     func candidates(for reading: Reading) -> [ConversionCandidate] {
         let kana = reading.kana
-        var found = Self.words.filter { kana.hasPrefix($0.0) }.map { ($0.1, $0.0.count) }
-        found.append((kana, kana.count))
-        return found.enumerated().map { ConversionCandidate(id: $0, text: $1.0, consumed: $1.1) }
+        let found = Self.words.filter { kana.hasPrefix($0.0) }
+        return found.enumerated().map { ConversionCandidate(id: $0, text: $1.1, consumed: $1.0.count) }
+            + [ConversionCandidate(id: found.count, text: kana, consumed: kana.count, isFallback: true)]
     }
     func didCommit(_ candidate: ConversionCandidate) { committed.append(candidate.text) }
     var registered: [String] = []
@@ -77,7 +77,7 @@ private final class Editor {
         editor.send(.startConversion)
         editor.kana("かんじ")
         #expect(editor.document == "これは")
-        #expect(editor.marked == "かんじ")
+        #expect(editor.marked == "漢字")
         editor.select("感じ")
         #expect(editor.document == "これは感じ")
         #expect(editor.converter.committed == ["感じ"])
@@ -88,7 +88,6 @@ private final class Editor {
     @Test func spaceSelectsCandidatesAndTheNextKanaCommits() {
         editor.send(.startConversion)
         editor.kana("かんじ")
-        editor.send(.space("　"))
         #expect(editor.marked == "漢字")
         editor.send(.space("　"))
         #expect(editor.marked == "感じ")
@@ -100,7 +99,7 @@ private final class Editor {
 
         // 候補の選択中に変換を始めると、選んでいた候補を確定して新しい読みになる。
         editor.send(.startConversion, .kana("ほん"), .space("　"), .startConversion, .kana("か"))
-        #expect(editor.document == "感じを本")
+        #expect(editor.document == "感じを穂ん")
         #expect(editor.engine.phase == .composing(Reading(stem: "か")))
     }
 
@@ -136,9 +135,9 @@ private final class Editor {
         editor.send(.startConversion)
         editor.kana("かんじ")
         editor.send(.cursor(1))
-        #expect(editor.marked == "かんじ")
+        #expect(editor.marked == "漢字")
         #expect(editor.engine.phase == .composing(Reading(stem: "かんじ")))
-        editor.send(.space("　"), .cursor(1))
+        editor.send(.space("　"))
         #expect(editor.marked == "感じ")
         editor.send(.cursor(-1))
         #expect(editor.marked == "漢字")
@@ -181,11 +180,11 @@ private final class Editor {
         #expect(editor.document.isEmpty)
     }
 
-    @Test func punctuationCommitsTheReading() {
+    @Test func punctuationCommitsTheFirstCandidate() {
         editor.send(.startConversion)
         editor.kana("かんじ")
         editor.send(.text("、"))
-        #expect(editor.document == "かんじ、")
+        #expect(editor.document == "漢字、")
         #expect(editor.engine.phase == .idle)
     }
 
@@ -206,13 +205,13 @@ private final class Editor {
         #expect(editor.document == "あ")
     }
 
-    @Test func enterCommitsRawKanaWithoutNewline() {
+    @Test func enterCommitsTheFirstCandidateWithoutNewline() {
         editor.send(.startConversion)
         editor.kana("かんじ")
         editor.send(.enter)
-        #expect(editor.document == "かんじ")
+        #expect(editor.document == "漢字")
         editor.send(.enter)
-        #expect(editor.document == "かんじ\n")
+        #expect(editor.document == "漢字\n")
     }
 
     @Test func transformChangesAlreadyInsertedKana() {
@@ -230,7 +229,7 @@ private final class Editor {
         editor.kana("かんほん")
         editor.apply(editor.engine.selectCandidate(at: 0))
         #expect(editor.document == "缶")
-        #expect(editor.marked == "ほん")
+        #expect(editor.marked == "本")
         editor.select("本")
         #expect(editor.document == "缶本")
         #expect(editor.engine.phase == .idle)
@@ -245,7 +244,7 @@ private final class Editor {
         #expect(editor.document == "か")
         editor.send(.startConversion)
         editor.romaji("hon")
-        #expect(editor.marked == "ほn")
+        #expect(editor.marked == "本")
         editor.select("本")
         #expect(editor.marked.isEmpty)
         editor.romaji("wo")
@@ -288,7 +287,7 @@ private final class Editor {
         #expect(editor.marked == "ほんかん【】")
         editor.send(.startConversion)
         editor.kana("ほん")
-        #expect(editor.marked == "ほんかん【ほん】")
+        #expect(editor.marked == "ほんかん【本】")
         #expect(!editor.engine.canRegisterWord)
         editor.select("本")
         editor.apply(editor.engine.commitComposition())
@@ -320,7 +319,7 @@ private final class Editor {
         start("かん")
         editor.send(action)
         #expect(editor.engine.phase == .composing(Reading(stem: "かん")))
-        #expect(editor.marked == "かん")
+        #expect(editor.marked == "缶")
         #expect(editor.document == "あ")
         #expect(editor.converter.registered.isEmpty)
         #expect(editor.engine.canRegisterWord)
@@ -350,17 +349,17 @@ private final class Editor {
     @Test func everyKanaIsConverted() {
         editor.kana("かんじ")
         #expect(editor.document.isEmpty)
-        #expect(editor.marked == "かんじ")
+        #expect(editor.marked == "漢字")
         editor.send(.space("　"), .enter)
-        #expect(editor.document == "漢字")
+        #expect(editor.document == "感じ")
     }
 
     @Test func typingWhileSelectingStartsNextComposition() {
         editor.kana("かんじ")
         editor.send(.space("　"))
         editor.kana("ほん")
-        #expect(editor.document == "漢字")
-        #expect(editor.marked == "ほん")
+        #expect(editor.document == "感じ")
+        #expect(editor.marked == "本")
     }
 
     @Test func startKeyDoesNothing() {
@@ -380,15 +379,15 @@ private final class Editor {
     @Test func punctuationJoinsComposition() {
         editor.kana("ほん")
         editor.send(.text("、"))
-        #expect(editor.marked == "ほん、")
+        #expect(editor.marked == "本、")
         editor.apply(editor.engine.commitAll())
-        #expect(editor.document == "ほん、")
+        #expect(editor.document == "本、")
     }
 
-    @Test func backspaceWhileSelectingReturnsToKana() {
+    @Test func backspaceWhileSelectingReturnsToTheFirstCandidate() {
         editor.kana("かんじ")
         editor.send(.space("　"), .backspace)
-        #expect(editor.marked == "かんじ")
+        #expect(editor.marked == "漢字")
         #expect(editor.document.isEmpty)
     }
 }
@@ -437,12 +436,12 @@ private final class Editor {
         toggle(editor)
         editor.send(.startConversion)
         editor.kana("かんじ")
-        #expect(editor.marked == "かんじ")
+        #expect(editor.marked == "漢字")
         editor.select("漢字")
         editor.send(.startConversion)
         editor.kana("ほん")
         editor.send(.enter)
-        #expect(editor.document == "漢字ホン")
+        #expect(editor.document == "漢字本")
     }
 
     @Test(arguments: ConversionMode.allCases)
@@ -487,7 +486,7 @@ private final class Editor {
     @Test(arguments: [
         ("*おく*り", "", "送り"), ("*おく*りま", "送りま", ""),
         ("*か*く", "", "書く"), ("*か*く゛", "", "嗅ぐ"), ("*およ*く", "", "およく"), ("*およ*く゛", "", "泳ぐ"),
-        ("*い*つ゛", "", "いっ"), ("*い*つ゛た", "", "言った"), ("*い*つ゛たら", "言ったら", ""),
+        ("*い*つ゛", "", "言っ"), ("*い*つ゛た", "", "言った"), ("*い*つ゛たら", "言ったら", ""),
         ("*おく*り*か*く", "送り", "書く"),
     ])
     func firstCandidateIsSelectedOnceTheOkuriganaIsTyped(keys: String, document: String, marked: String) {
@@ -511,16 +510,68 @@ private final class Editor {
         editor.send(.backspace)
         #expect(editor.engine.phase == .composing(Reading(stem: "おく", okuri: "り")))
 
-        type("り")
-        editor.send(.backspace, .backspace)
-        #expect(editor.engine.phase == .composing(Reading(stem: "おく", okuri: "り")))
+        #expect(editor.marked == "送り")
+        // 先頭の候補が見えているときは、読みを1文字ずつ消す。
         editor.send(.backspace)
+        #expect(editor.engine.phase == .composing(Reading(stem: "おく", okuri: "")))
         type("り")
         #expect(editor.engine.canRegisterWord)
         editor.apply(editor.engine.startRegistration())
         type("オク")
         editor.send(.enter)
         #expect(editor.document == "オクり")
+    }
+}
+
+/// 読みの途中で変換開始を押したとき、送り仮名と次の語のどちらになるか。
+@Suite struct NextWordTests {
+    private let editor: Editor
+
+    init() throws {
+        editor = try Editor(dictionary: "aおくr /送/\naさわg /騒/\nnおく /奥/\nnかんじ /漢字/感じ/\nnさわ /沢/\nnへんかん /変換/\n")
+    }
+
+    /// 「*」は変換開始のキー、「゛」は「小゛゜」のキー。
+    private func type(_ keys: String) {
+        for key in keys {
+            switch key {
+            case "*": editor.send(.startConversion)
+            case "゛": editor.send(.transformKana)
+            default: editor.send(.kana(String(key)))
+            }
+        }
+    }
+
+    @Test(arguments: [
+        ("*かんじ*へんかん", "漢字", "変換"), ("*おく*り", "", "送り"), ("*おく*へ", "奥", "へ"),
+        // 濁点を付けると送り仮名になりうるときは、次の語とみなさない。
+        ("*さわ*く゛", "", "騒ぐ"), ("*さわ*へ", "沢", "へ"),
+        // 語にならない読みでは、登録できるように送り仮名のままにする。
+        ("*ぐぐ*る", "", "ぐぐる"),
+    ])
+    func startKeyChoosesByTheDictionary(keys: String, document: String, marked: String) {
+        type(keys)
+        #expect(editor.document == document)
+        #expect(editor.marked == marked)
+    }
+
+    @Test func theWordCommittedByTheNextOneIsLearnedAndUndoable() {
+        type("*かんじ")
+        editor.send(.space("　"), .enter)
+        type("*かんじ*へんかん")
+        #expect(editor.document == "感じ感じ")
+        editor.send(.enter)
+        #expect(editor.document == "感じ感じ変換")
+        editor.apply(editor.engine.undoCommit())
+        #expect(editor.document == "感じ感じ")
+        #expect(editor.marked == "変換")
+    }
+
+    @Test func unknownReadingsStayInHiragana() {
+        type("*ぬるぽ")
+        #expect(editor.marked == "ぬるぽ")
+        editor.send(.enter)
+        #expect(editor.document == "ぬるぽ")
     }
 }
 
@@ -562,9 +613,8 @@ private final class Editor {
         editor.kana("ま")
         undo()
         editor.send(.backspace)
-        #expect(editor.marked == "おくりま")
+        #expect(editor.marked == "おくま")
         for _ in 0..<4 { editor.send(.backspace) }
-        editor.send(.backspace)
         #expect(editor.document == "をま")
         #expect(editor.marked.isEmpty)
     }

@@ -37,12 +37,12 @@ extension TutorialLesson {
             TutorialLesson(
                 title: "漢字に変換する",
                 instruction: isRomaji
-                    ? "最初の文字を上にフリックすると、そこから変換の対象になります。「変換」は「漢字」が選ばれるまで押します。"
-                    : "「▽変換」を押してから読みを打ちます。「変換」は「漢字」が選ばれるまで押します。",
+                    ? "最初の文字を上にフリックすると、そこから変換の対象になります。入力欄が「漢字」になったら「確定」を押します。"
+                    : "「▽変換」を押してから読みを打ちます。入力欄が「漢字」になったら「確定」を押します。",
                 strokes: (isRomaji
                     ? keys.japanese("▽k", "a", "n", "j", "i")
-                    : keys.japanese("▽変換", "か", "ん", "し", "小゛゜")) + [keys.convert, keys.enter],
-                tip: "候補を直接押しても確定します。"
+                    : keys.japanese("▽変換", "か", "ん", "し", "小゛゜")) + [keys.enter],
+                tip: "違う語が出たら「次候補」で選びます。"
                     + (isRomaji ? "「▽変換」キーを押してから打ち始めることもできます。" : "「▽変換」を間違えて押したら、もう一度押すと取り消せます。"),
                 initialText: "", goal: "漢字"
             ),
@@ -60,9 +60,9 @@ extension TutorialLesson {
         ] : [
             TutorialLesson(
                 title: "漢字に変換する",
-                instruction: "読みを打って「変換」を押します。「漢字」が選ばれるまで押し、「確定」で決めます。",
+                instruction: "読みを打つと、入力欄に先頭の候補が出ます。「漢字」になるまで「次候補」を押し、「確定」で決めます。",
                 strokes: (isRomaji ? keys.japanese("k", "a", "n", "j", "i") : keys.japanese("か", "ん", "し", "小゛゜"))
-                    + [keys.convert, keys.enter],
+                    + [keys.nextCandidate, keys.enter],
                 tip: "候補を直接押しても確定します。違う語で確定したら、候補行の左の「↩\u{FE0E}」で選び直せます。",
                 initialText: "", goal: "漢字"
             ),
@@ -98,7 +98,7 @@ private struct StrokeFinder {
     let settings: KeyboardSettings
 
     let enter = TutorialStroke(key: "確定", flick: nil, output: nil)
-    let convert = TutorialStroke(key: "変換", flick: nil, output: nil)
+    let nextCandidate = TutorialStroke(key: "次候補", flick: nil, output: nil)
     let okurigana = TutorialStroke(key: "▽送り", flick: nil, output: nil)
 
     func japanese(_ labels: String...) -> [TutorialStroke] { find(labels, .japanese) }

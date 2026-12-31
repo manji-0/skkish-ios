@@ -37,12 +37,15 @@ public struct ConversionCandidate: Equatable, Sendable {
     /// この候補が読みの先頭から何文字分を変換したものか。
     public let consumed: Int
     public let annotation: String?
+    /// 辞書の語ではなく、読みをかなにしただけの候補。選ばれるまで入力欄には出さない。
+    public let isFallback: Bool
 
-    public init(id: Int, text: String, consumed: Int, annotation: String? = nil) {
+    public init(id: Int, text: String, consumed: Int, annotation: String? = nil, isFallback: Bool = false) {
         self.id = id
         self.text = text
         self.consumed = consumed
         self.annotation = annotation
+        self.isFallback = isFallback
     }
 }
 
@@ -106,8 +109,9 @@ public enum DocumentEdit: Equatable, Sendable {
 }
 
 /// キー入力を文書への編集に変える状態機械。
-/// SKKモードでは、待機中のかなを直接確定し、変換は候補を選んだときだけ確定する。
+/// SKKモードでは、待機中のかなを直接確定する。
 /// 通常変換モードでは、かなをすべて変換の対象にする。
+/// どちらでも、読みの入力中から先頭の候補を未確定文字列に出し、見えているとおりに確定する。
 public final class InputEngine {
     public enum Phase: Equatable, Sendable {
         case idle
@@ -179,6 +183,17 @@ public final class InputEngine {
             _ = romaji.finish()
             commit(candidates[index], of: candidateReading)
         }
+    }
+
+    /// いま確定すると入力される候補の番号。
+    public var selectedIndex: Int? {
+        if case .selecting(_, let index) = phase { index } else { preview == nil ? nil : 0 }
+    }
+
+    /// 読みの入力中に、かなの代わりに見せる候補。
+    private var preview: ConversionCandidate? {
+        guard case .composing = phase, let first = candidates.first, !first.isFallback else { return nil }
+        return first
     }
 
     public var canRegisterWord: Bool {
@@ -268,8 +283,14 @@ public final class InputEngine {
         commitSelection()
         switch phase {
         case .composing(let reading):
-            compose(reading.appending(text))
-            selectIfOkuriIsComplete()
+            if reading.okuri == "", startsNextWord(text, after: reading.stem) {
+                compose(Reading(stem: reading.stem))
+                finishComposition()
+                compose(Reading(stem: text))
+            } else {
+                compose(reading.appending(text))
+                selectIfOkuriIsComplete()
+            }
         case .idle where mode == .standard && !isKatakana:
             compose(Reading(stem: text))
         case .idle, .selecting:
@@ -315,6 +336,19 @@ public final class InputEngine {
         }
     }
 
+    /// 読みの途中の変換開始が、送り仮名ではなく次の語の始まりかどうか。
+    /// そこに送り仮名の付く語が辞書になく、そこまでの読みだけで語になるなら、次の語とみなす。
+    private func startsNextWord(_ text: String, after stem: String) -> Bool {
+        func hasWord(_ reading: Reading) -> Bool { converter.candidates(for: reading).first?.isFallback == false }
+        guard text != "っ" else { return false }
+        // 「さわ▽く」は、このあと濁点を付けて「騒ぐ」になるかもしれない。
+        var forms = [text]
+        while let next = forms[forms.count - 1].last.flatMap(KanaTransform.next), String(next) != text, forms.count < 3 {
+            forms.append(String(next))
+        }
+        return !forms.contains { hasWord(Reading(stem: stem, okuri: $0)) } && hasWord(Reading(stem: stem))
+    }
+
     /// 変換を始めたが、読みをまだ何も打っていなければ取り消す。
     private func cancelStart() -> Bool {
         guard romaji.pending.isEmpty, case .composing(let reading) = phase, reading.kana.isEmpty else { return false }
@@ -341,7 +375,8 @@ public final class InputEngine {
         flushIntoPhase()
         switch phase {
         case .composing(let reading) where !reading.kana.isEmpty:
-            if !candidates.isEmpty { phase = .selecting(reading, index: 0) }
+            // 先頭はもう見えているので、次の候補に移る。
+            if !candidates.isEmpty { phase = .selecting(reading, index: preview == nil ? 0 : 1 % candidates.count) }
         case .selecting(let reading, let index):
             phase = .selecting(reading, index: (index + 1) % candidates.count)
         case .idle, .composing:
@@ -353,8 +388,13 @@ public final class InputEngine {
     private func enterKey() {
         if phase == .idle, romaji.pending.isEmpty {
             if registration == nil { insert("\n") } else { finishRegistration() }
-        } else if case .selecting = phase {
+            return
+        }
+        flushIntoPhase()
+        if case .selecting = phase {
             commitSelection()
+        } else if let preview {
+            commit(preview, of: candidateReading)
         } else {
             finishComposition()
         }
@@ -376,8 +416,10 @@ public final class InputEngine {
             } else {
                 compose(rest)
             }
-        case .selecting(let reading, _):
+        case .selecting(let reading, let index):
             phase = .composing(reading)
+            // 先頭の候補は選ぶのをやめても見た目が変わらないので、読みを1文字消す。
+            if index == 0, preview != nil { compose(reading.deletingLast()) }
         }
     }
 
@@ -415,8 +457,7 @@ public final class InputEngine {
     /// 送り仮名が決まったら、先頭の候補を選ぶ。「っ」は次の文字まで待つ。
     private func selectIfOkuriIsComplete() {
         guard case .composing(let reading) = phase, let okuri = reading.okuri, !okuri.isEmpty, okuri != "っ",
-              // 辞書に語がなければ、候補は読みをかなにしたものしかない。
-              let first = candidates.first, first.text != reading.kana, first.text != reading.kana.katakana
+              candidates.first?.isFallback == false
         else { return }
         phase = .selecting(reading, index: 0)
     }
@@ -459,7 +500,7 @@ public final class InputEngine {
 
     private func finishComposition() {
         flushIntoPhase()
-        commitSelection()
+        if let preview { commit(preview, of: candidateReading) } else { commitSelection() }
         if case .composing(let reading) = phase { insertKana(reading.kana) }
         setIdle()
     }
@@ -529,7 +570,13 @@ public final class InputEngine {
         case .idle:
             romaji.pending
         case .composing(let reading):
-            reading.kana + romaji.pending + restoredTail
+            if let preview {
+                // 末尾の「n」は「ん」として候補に含まれている。
+                preview.text + candidateReading.kana.dropFirst(preview.consumed)
+                    + (romaji.pending == "n" ? "" : romaji.pending) + restoredTail
+            } else {
+                reading.kana + romaji.pending + restoredTail
+            }
         case .selecting(let reading, let index):
             candidates[index].text + reading.kana.dropFirst(candidates[index].consumed) + romaji.pending + restoredTail
         }

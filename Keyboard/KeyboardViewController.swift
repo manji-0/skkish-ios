@@ -226,7 +226,7 @@ final class KeyboardViewController: UIInputViewController {
         // 登録を始めたときや未確定文字列が失われたときなど、候補が変わったら一覧を閉じる。
         if panel == .candidateList, engine.candidates != candidateList.candidates { setPanel(.keys) }
         let phase = engine.phase
-        var selected: Int?
+        let selected = engine.selectedIndex
         var hint = ""
         var titles = (space: "変換", enter: "確定", start: "▽変換")
         switch phase {
@@ -244,9 +244,9 @@ final class KeyboardViewController: UIInputViewController {
                 titles.start = "取消"
             } else {
                 titles.start = "▽送り"
+                if selected != nil { titles.space = "次候補" }
             }
-        case .selecting(_, let index):
-            selected = index
+        case .selecting:
             titles.space = "次候補"
         }
         switch panel {
@@ -284,8 +284,7 @@ final class KeyboardViewController: UIInputViewController {
             if let converter = converter as? SKKConverter { wordList.show(converter.registeredWords) }
         case .candidateList:
             guard let engine else { return }
-            let selected: Int? = if case .selecting(_, let index) = engine.phase { index } else { nil }
-            candidateList.show(engine.candidates, selected: selected)
+            candidateList.show(engine.candidates, selected: engine.selectedIndex)
         }
     }
 
@@ -352,12 +351,13 @@ final class KeyboardViewController: UIInputViewController {
         // 前の通知で予約した確認が、これから変える未確定文字列を古い文脈と比べないようにする。
         // 文脈は文書側の通知があるまで更新されないので、ここで予約し直してはいけない。
         documentCheck?.cancel()
-        for edit in edits {
+        for (index, edit) in edits.enumerated() {
             switch edit {
             case .setMarked(let text):
                 let end = NSRange(location: text.utf16.count, length: 0)
                 textDocumentProxy.setMarkedText(text, selectedRange: end)
-                if text.isEmpty { textDocumentProxy.unmarkText() }
+                // `unmarkText`は遅れて効くことがあり、続けて出す次の未確定文字列まで確定してしまう。
+                if text.isEmpty, index == edits.count - 1 { textDocumentProxy.unmarkText() }
             case .insert(let text):
                 textDocumentProxy.insertText(text)
             case .deleteBackward:

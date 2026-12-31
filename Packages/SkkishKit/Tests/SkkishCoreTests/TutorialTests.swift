@@ -19,6 +19,6 @@ import Testing
 
 @Test func tutorialShowsWhereToFlick() {
     let lesson = TutorialLesson.lessons(for: KeyboardSettings())[1]
-    #expect(lesson.strokes.map(\.key) == ["▽変換", "か", "わ", "さ", "小゛゜", "変換", "確定"])
-    #expect(lesson.strokes.map(\.flick) == [nil, nil, .up, .left, nil, nil, nil])
+    #expect(lesson.strokes.map(\.key) == ["▽変換", "か", "わ", "さ", "小゛゜", "確定"])
+    #expect(lesson.strokes.map(\.flick) == [nil, nil, .up, .left, nil, nil])
 }

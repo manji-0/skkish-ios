@@ -91,8 +91,12 @@ final class KeyboardUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.5)
         let anyCandidate = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'candidate-'")).firstMatch
         XCTAssertTrue(anyCandidate.exists)
+        // 見えているとおりに確定し、句読点も失わない。
+        let shown = text
+        XCTAssertEqual(shown.filter { "、。".contains($0) }, "、。、。、。")
         tap("改行")
-        expectText("かな、。かな、。かな、。たな")
+        XCTAssertFalse(anyCandidate.exists)
+        expectText(shown)
     }
 
     func testSKKModeConvertsOnlyAfterStartKey() {
@@ -143,7 +147,9 @@ final class KeyboardUITests: XCTestCase {
         flick("た", dx: -1)
         tap("か")
         XCTAssertTrue(candidate("地下").waitForExistence(timeout: 10))
-        tap("空白", "改行")
+        expectText("かなば漢変わ　地下")
+        capture("skk-preview")
+        tap("改行")
         expectText("かなば漢変わ　地下")
         tap("⌫", "⌫")
 
@@ -155,13 +161,13 @@ final class KeyboardUITests: XCTestCase {
         expectText("かなば漢変わ　や座")
         tap("⌫", "⌫")
 
-        // 変換中に数字モードへ移ると、読みはかなのまま確定し、数字は常にそのまま入る。
+        // 変換中に数字モードへ移ると、見えている候補で確定し、数字は常にそのまま入る。
         tap("▽変換", "か")
         flick("ABC", dy: -1)
         tap("5", "#", "空白")
         XCTAssertGreaterThan(key("4").frame.minY, key("1").frame.minY)
         capture("dialer")
-        expectText("かなば漢変わ　か5# ")
+        expectText("かなば漢変わ　蚊5# ")
         XCTAssertFalse(candidate("か5").exists)
     }
 
@@ -319,12 +325,21 @@ final class KeyboardUITests: XCTestCase {
         flick("さ", dx: -1)
         XCTAssertTrue(candidate("私").waitForExistence(timeout: 10))
         capture("standard-composing")
-        tap("空白")
-        capture("standard-selecting")
         tap("改行")
         expectText("私")
         tap("カナ", "ワ")
         expectText("私ワ")
+        // 候補を選んだまま次を打つと、選んだ語だけが確定し、次の読みは未確定のまま続く。
+        tap("かな", "わ", "た")
+        flick("さ", dx: -1)
+        tap("空白")
+        let selected = text
+        tap("な")
+        flick("な", dy: 1)
+        let shown = text
+        XCTAssertTrue(shown.hasPrefix(selected) && shown.count <= selected.count + 2, shown)
+        tap("改行")
+        expectText(shown)
     }
 
     func testOnishiAlphabetIsDefaultAndTypes() {
@@ -483,7 +498,7 @@ final class KeyboardUITests: XCTestCase {
         flick("さ", dx: -1)
         tap("小゛゜")
         XCTAssertTrue(candidate("漢字").waitForExistence(timeout: 10))
-        candidate("漢字").tap()
+        // 確定の操作をしなくても、次の語を始めると「漢字」が確定する。
         hold("あ", dy: 1)
         flick("か", dy: -1)
         hold("ら", dx: -1)

@@ -55,6 +55,12 @@ import Testing
         #expect(second.candidates(for: Reading(stem: "かんじ")).first?.text == "漢字")
     }
 
+    /// 「使い方の練習」で、かなのまま確定させる文字。
+    @Test(arguments: ["だ", "な", "か"])
+    func singleKanaInTheTutorialStaysAsIs(kana: String) throws {
+        #expect(try makeConverter().candidates(for: Reading(stem: kana)).first?.text == kana)
+    }
+
     @Test func readingWithoutCandidatesCanStillBeSelected() throws {
         let engine = InputEngine(mode: .standard, converter: try makeConverter())
         _ = engine.handle(.kana("々"))
@@ -69,7 +75,7 @@ import Testing
         let limit = MozcConverter.maximumReadingLength
         let kana = String(repeating: "しょうかい", count: limit / 5) + "あした"
         for character in kana { _ = engine.handle(.kana(String(character))) }
-        #expect(engine.markedText == kana)
+        #expect(engine.markedText.hasSuffix("あした"))
         #expect(engine.candidates.allSatisfy { $0.consumed <= limit })
         let whole = try #require(engine.candidates.firstIndex { $0.consumed == limit })
         _ = engine.selectCandidate(at: whole)

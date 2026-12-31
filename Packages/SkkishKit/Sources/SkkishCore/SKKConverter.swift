@@ -140,10 +140,10 @@ public final class SKKConverter: KanaKanjiConverting {
         var seen: Set<String> = []
         origins = []
 
-        func add(_ text: String, annotation: String? = nil, origin: Origin?) {
+        func add(_ text: String, annotation: String? = nil, origin: Origin?, isFallback: Bool = false) {
             guard seen.insert(text).inserted else { return }
             results.append(ConversionCandidate(
-                id: results.count, text: text, consumed: reading.kana.count, annotation: annotation
+                id: results.count, text: text, consumed: reading.kana.count, annotation: annotation, isFallback: isFallback
             ))
             origins.append(origin)
         }
@@ -185,9 +185,9 @@ public final class SKKConverter: KanaKanjiConverting {
         // ひらがなは改行キーでも確定できるので、カタカナを先にする。
         if let katakana {
             let hasOkuri = reading.okuri?.isEmpty == false
-            add(katakana, origin: hasOkuri ? nil : Origin(key: reading.stem, section: .plain, word: katakana))
+            add(katakana, origin: hasOkuri ? nil : Origin(key: reading.stem, section: .plain, word: katakana), isFallback: true)
         }
-        add(reading.kana, origin: nil)
+        add(reading.kana, origin: nil, isFallback: true)
         return results
     }
 
