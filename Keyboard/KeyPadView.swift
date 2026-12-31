@@ -5,6 +5,8 @@ import UIKit
 final class KeyPadView: UIView {
     private static let maximumFlickPadWidth: CGFloat = 520
     private static let edgeWidth: CGFloat = 16
+    /// 文字の上でこの時間だけ止まったら、その文字から変換を始める。
+    private static let holdDuration = Duration.milliseconds(150)
 
     var onCommand: ((KeyCommand) -> Void)?
     /// 長押しでキーボード一覧を出すために、実際の`UIButton`が要る。
@@ -13,10 +15,12 @@ final class KeyPadView: UIView {
         didSet { keyView(.startConversion)?.isActive = isConversionActive }
     }
 
+    private var startsConversionByHolding = false
     private var layout: KeyLayout?
     private var keyViews: [KeyView] = []
     private var tracker = PressTracker<UITouch>(keys: [], frames: [])
     private var repeating: (touch: UITouch, task: Task<Void, Never>)?
+    private var holding: (selection: PressTracker<UITouch>.Selection, task: Task<Void, Never>)?
     private let bubble = UILabel()
 
     override init(frame: CGRect) {
@@ -40,7 +44,8 @@ final class KeyPadView: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func show(_ layout: KeyLayout, isShiftLocked: Bool, isKatakana: Bool) {
+    func show(_ layout: KeyLayout, isShiftLocked: Bool, isKatakana: Bool, startsConversionByHolding: Bool) {
+        self.startsConversionByHolding = startsConversionByHolding
         if layout != self.layout {
             self.layout = layout
             keyViews.forEach { $0.removeFromSuperview() }
@@ -99,11 +104,13 @@ final class KeyPadView: UIView {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches {
             stopRepeating()
+            stopHolding()
             press(touch)
             // 先に押されていたキーで配列が切り替わったら、新しい配列で押し直す。
             if !tracker.ids.contains(touch) { press(touch) }
             showSelection(for: touch)
             startRepeatingIfNeeded(touch)
+            waitForHold(touch)
         }
     }
 
@@ -118,11 +125,14 @@ final class KeyPadView: UIView {
             tracker.moved(touch, to: point).forEach { onCommand?($0) }
             showSelection(for: touch)
             repeatSlideAtEdge(touch, x: point.x)
+            waitForHold(touch)
         }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches {
+            // 先に押されていたキーを離しただけなら、いま押しているキーの判定は続ける。
+            if tracker.ids.contains(touch) { stopHolding() }
             let command = tracker.ended(touch)
             showSelection(for: nil)
             if let command { onCommand?(command) }
@@ -140,7 +150,26 @@ final class KeyPadView: UIView {
             tracker = PressTracker(keys: layout.keys, frames: keyViews.map(\.frame))
         }
         stopRepeating()
+        stopHolding()
         showSelection(for: nil)
+    }
+
+    private func stopHolding() {
+        holding?.task.cancel()
+        holding = nil
+    }
+
+    /// フリックの途中を長押しと間違えないように、選んでいる文字が変わるたびに数え直す。
+    private func waitForHold(_ touch: UITouch) {
+        guard startsConversionByHolding, let selection = tracker.selection(for: touch),
+              selection != holding?.selection else { return }
+        stopHolding()
+        holding = (selection, Task { [weak self] in
+            try? await Task.sleep(for: Self.holdDuration)
+            guard !Task.isCancelled, let self else { return }
+            tracker.hold(touch)
+            showSelection(for: touch)
+        })
     }
 
     private func stopRepeating() {

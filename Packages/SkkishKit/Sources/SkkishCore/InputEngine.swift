@@ -90,6 +90,7 @@ public enum InputAction: Hashable, Sendable {
     case startConversion
     /// SKKで大文字を打ったときのように、変換または送り仮名を始めて、その最初の文字を打つ。
     case startConversionWithRomaji(Character)
+    case startConversionWithKana(String)
     case space(String)
     case enter
     case backspace
@@ -157,6 +158,9 @@ public final class InputEngine {
             case .startConversionWithRomaji(let character):
                 startConversion()
                 enterRomaji(character)
+            case .startConversionWithKana(let kana):
+                startConversion()
+                enter(kana)
             case .space(let space):
                 self.space(space)
             case .enter:

@@ -451,6 +451,48 @@ final class KeyboardUITests: XCTestCase {
         for _ in 0..<10 where !candidate(text).isSelected { tap("空白") }
     }
 
+    /// シミュレータには物理キーボードがつながっているので、一度しまうと、次からキーボードが出なくなる。
+    /// 名前順で最後に実行し、設定は`Scripts/uitest.sh`が次の実行の前に戻す。
+    func testZDismissKeyCommitsAndHidesTheKeyboard() {
+        choose("通常フリック", "変換開始から入力した文字だけ")
+        // 単語登録の途中でも、入力欄に「【】」を残さない。
+        tap("な", "▽変換", "ら", "ま")
+        app.descendants(matching: .any)["register-word"].firstMatch.tap()
+        tap("た")
+        capture("dismiss-key")
+        tap("閉じる")
+        XCTAssertTrue(key("⌫").waitForNonExistence(timeout: 5))
+        expectText("ならま")
+    }
+
+    func testHoldingALetterStartsConversion() {
+        choose("通常フリック", "変換開始から入力した文字だけ")
+        func hold(_ label: String, dx: CGFloat = 0, dy: CGFloat = 0) {
+            let start = key(label).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(
+                forDuration: 0.02, thenDragTo: start.withOffset(CGVector(dx: dx * 45, dy: dy * 45)),
+                withVelocity: .fast, thenHoldForDuration: 0.6
+            )
+        }
+        // 同じ文字を続けて打っても、変換は始まらない。
+        tap("か", "か")
+        expectText("かか")
+        XCTAssertFalse(candidate("か").exists)
+        key("か").press(forDuration: 0.6)
+        flick("わ", dy: -1)
+        flick("さ", dx: -1)
+        tap("小゛゜")
+        XCTAssertTrue(candidate("漢字").waitForExistence(timeout: 10))
+        candidate("漢字").tap()
+        hold("あ", dy: 1)
+        flick("か", dy: -1)
+        hold("ら", dx: -1)
+        XCTAssertTrue(candidate("送り").waitForExistence(timeout: 10))
+        capture("hold-okuri")
+        candidate("送り").tap()
+        expectText("かか漢字送り")
+    }
+
     func testTutorialInSKKMode() {
         choose("通常フリック", "変換開始から入力した文字だけ", "大西配列キーボード", "ダイアラ")
         openTutorial()

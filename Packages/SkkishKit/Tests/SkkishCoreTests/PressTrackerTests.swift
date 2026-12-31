@@ -68,4 +68,39 @@ import Testing
         #expect(tracker.ended(2) == nil)
         #expect(tracker.ended(3) == kana("な"))
     }
+
+    @Test mutating func holdingALetterStartsConversionFromIt() {
+        func held(_ text: String) -> KeyCommand { .input(.startConversionWithKana(text)) }
+        let ka = center("か"), up = CGPoint(x: ka.x, y: ka.y - 40)
+        _ = tracker.began(1, at: ka)
+        tracker.hold(1)
+        #expect(tracker.selection(for: 1)?.option.label == "▽か")
+        #expect(tracker.ended(1) == held("か"))
+        // フリックした位置で止めてもよい。
+        _ = tracker.began(1, at: ka)
+        _ = tracker.moved(1, to: up)
+        tracker.hold(1)
+        #expect(tracker.ended(1) == held("く"))
+        // 止めたあとで別の文字に動かすと、元の文字に戻しても取り消されたままになる。
+        for (end, expected) in [(up, "く"), (ka, "か")] {
+            _ = tracker.began(1, at: ka)
+            tracker.hold(1)
+            _ = tracker.moved(1, to: up)
+            _ = tracker.moved(1, to: end)
+            #expect(tracker.ended(1) == kana(expected))
+        }
+        // 移った先でもう一度止めれば、その文字から始まる。指の小さなぶれでは取り消さない。
+        _ = tracker.began(1, at: ka)
+        tracker.hold(1)
+        _ = tracker.moved(1, to: up)
+        tracker.hold(1)
+        _ = tracker.moved(1, to: CGPoint(x: up.x + 5, y: up.y - 5))
+        // 離す前に次のキーを押しても、変換の開始は失われない。
+        #expect(tracker.began(2, at: ka) == [held("く")])
+        #expect(tracker.ended(2) == kana("か"))
+        // 変換を始められないキーは、長く押しても変わらない。
+        _ = tracker.began(1, at: center("、"))
+        tracker.hold(1)
+        #expect(tracker.ended(1) == .input(.text("、")))
+    }
 }

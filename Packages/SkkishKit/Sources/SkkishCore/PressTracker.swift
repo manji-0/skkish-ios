@@ -59,6 +59,8 @@ public struct PressTracker<ID: Hashable> {
         var slide: Slide?
         /// 長押しで入力済みのキー。離しても、もう入力しない。
         var hasRepeated = false
+        /// 文字の上で止まったので、その文字から変換を始める。
+        var isHeld = false
     }
 
     public let keys: [Key]
@@ -81,7 +83,10 @@ public struct PressTracker<ID: Hashable> {
     public mutating func moved(_ id: ID, to point: CGPoint) -> [KeyCommand] {
         guard var press = presses[id] else { return [] }
         defer { presses[id] = press }
+        let previous = option(of: press)
         press.direction = FlickDirection(from: press.start, to: point)
+        // 変換を始めるのは、止まった文字でそのまま離したときだけにする。
+        if option(of: press) != previous { press.isHeld = false }
         guard keys[press.key].role == .space else { return [] }
         if press.slide == nil { press.slide = Slide(from: press.start, to: point) }
         guard let moved = press.slide?.move(to: point.x) else { return [] }
@@ -103,6 +108,9 @@ public struct PressTracker<ID: Hashable> {
         return selection(for: id)?.option.command
     }
 
+    /// 指が文字の上で止まったときに呼ぶ。このあと別の文字に動かすと取り消される。
+    public mutating func hold(_ id: ID) { presses[id]?.isHeld = true }
+
     /// いま押されている指。
     public var ids: [ID] { Array(presses.keys) }
 
@@ -112,7 +120,13 @@ public struct PressTracker<ID: Hashable> {
             let option = KeyOption(offset < 0 ? "◀" : "▶", .input(.cursor(offset)))
             return Selection(key: press.key, option: option, isFlick: true)
         }
-        let flick = press.direction.flatMap { keys[press.key].flicks[$0] }
-        return Selection(key: press.key, option: flick ?? keys[press.key].tap, isFlick: flick != nil)
+        let option = option(of: press)
+        return Selection(
+            key: press.key, option: press.isHeld ? option.held ?? option : option, isFlick: option != keys[press.key].tap
+        )
+    }
+
+    private func option(of press: Press) -> KeyOption {
+        press.direction.flatMap { keys[press.key].flicks[$0] } ?? keys[press.key].tap
     }
 }

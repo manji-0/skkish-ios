@@ -97,11 +97,12 @@ import Testing
         #expect(standard.keys.first { $0.tap.label == "k" }?.flicks[.up]?.command == .input(.text("K")))
     }
 
-    @Test func flickFacesHaveSeparateCursorKeys() {
+    @Test func flickFacesHaveSeparateCursorKeysAndADismissKey() {
         for context in Self.contexts where KeyLayout(context).form == .flick {
             let taps = KeyLayout(context).keys.map(\.tap.command)
             #expect(taps.filter { $0 == .input(.cursor(-1)) }.count == 1, "\(context)")
             #expect(taps.filter { $0 == .input(.cursor(1)) }.count == 1, "\(context)")
+            #expect(taps.filter { $0 == .dismissKeyboard }.count == 1, "\(context)")
         }
     }
 

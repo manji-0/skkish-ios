@@ -207,7 +207,10 @@ final class KeyboardViewController: UIInputViewController {
         }
         let height = CandidateBar.height + rowHeight * CGFloat(layout.rows)
         if heightConstraint?.constant != height { heightConstraint?.constant = height }
-        pad.show(layout, isShiftLocked: shift == .locked, isKatakana: engine?.isKatakana == true)
+        pad.show(
+            layout, isShiftLocked: shift == .locked, isKatakana: engine?.isKatakana == true,
+            startsConversionByHolding: layoutContext.startsConversion
+        )
         refreshState()
     }
 
@@ -327,6 +330,10 @@ final class KeyboardViewController: UIInputViewController {
             reloadLayout()
         case .nextKeyboard:
             advanceToNextInputMode()
+        case .dismissKeyboard:
+            // 閉じ始めてからでは編集が文書に届かないことがあるので、先に確定する。
+            apply(engine.commitAll())
+            dismissKeyboard()
         }
     }
 

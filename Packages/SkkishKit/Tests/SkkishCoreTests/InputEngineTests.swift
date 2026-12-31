@@ -119,6 +119,19 @@ private final class Editor {
         #expect(editor.engine.phase == .composing(Reading(stem: "か")))
     }
 
+    @Test func heldKanaStartsConversionAndOkurigana() {
+        editor.kana("か")
+        editor.send(.startConversionWithKana("お"), .kana("く"), .startConversionWithKana("り"))
+        #expect(editor.document == "か")
+        #expect(editor.engine.phase == .composing(Reading(stem: "おく", okuri: "り")))
+    }
+
+    /// ▽を押したあとに長押しで打っても、取り消しにはならない。
+    @Test func heldKanaAfterTheStartKeyStillConverts() {
+        editor.send(.startConversion, .startConversionWithKana("か"))
+        #expect(editor.engine.phase == .composing(Reading(stem: "か")))
+    }
+
     @Test func cursorMovesTheSelectionButNotWhileTyping() {
         editor.send(.startConversion)
         editor.kana("かんじ")
@@ -608,7 +621,8 @@ private final class Editor {
                 for face in Face.allCases {
                     let settings = KeyboardSettings(mode: mode, japaneseLayout: japanese)
                     for key in KeyLayout(LayoutContext(settings: settings, face: face)).keys {
-                        for option in [key.tap] + key.flicks.values {
+                        let options = [key.tap] + key.flicks.values
+                        for option in options + options.compactMap(\.held) {
                             if case .input(let action) = option.command { actions.insert(action) }
                         }
                     }
@@ -631,7 +645,7 @@ private final class Editor {
         let typing = Double.random(in: 0.3...0.95, using: &random)
         let typed = Self.actions.filter {
             switch $0 {
-            case .kana, .romaji, .startConversionWithRomaji: true
+            case .kana, .romaji, .startConversionWithRomaji, .startConversionWithKana: true
             default: false
             }
         }

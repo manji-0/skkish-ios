@@ -10,6 +10,7 @@ public enum KeyCommand: Hashable, Sendable {
     case toggleKatakana
     case shift
     case nextKeyboard
+    case dismissKeyboard
 }
 
 public enum FlickDirection: CaseIterable, Sendable {
@@ -25,6 +26,13 @@ public struct KeyOption: Equatable, Sendable {
         self.command = command
     }
 
+    /// キーを押したまま止めたときの入力。その文字から変換または送り仮名を始める。
+    var held: KeyOption? {
+        // 長音で始まる読みはない。
+        guard case .input(.kana(let kana)) = command, kana != "ー" else { return nil }
+        return KeyOption("▽\(label)", .input(.startConversionWithKana(kana)))
+    }
+
     static func text(_ text: String) -> KeyOption {
         KeyOption(text.trimmingSpaces, .input(.text(text)))
     }
@@ -33,7 +41,7 @@ public struct KeyOption: Equatable, Sendable {
 public struct Key: Equatable, Sendable {
     public enum Role: Sendable {
         case character, function
-        case space, enter, backspace, shift, startConversion, nextKeyboard
+        case space, enter, backspace, shift, startConversion, nextKeyboard, dismissKeyboard
     }
 
     public let role: Role

@@ -118,6 +118,7 @@ final class KeyView: UIView {
         case "◀": "arrowtriangle.left.fill"
         case "▶": "arrowtriangle.right.fill"
         case "◀▶": "arrow.left.and.right"
+        case "閉じる": "keyboard.chevron.compact.down"
         default: nil
         }
     }
@@ -128,6 +129,7 @@ final class KeyView: UIView {
         case .shift: "シフト"
         case .nextKeyboard: "次のキーボード"
         case .startConversion: "変換開始"
+        case .dismissKeyboard: "キーボードを閉じる"
         case .character, .function, .space, .enter: key.tap.label
         }
     }

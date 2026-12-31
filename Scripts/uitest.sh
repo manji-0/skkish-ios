@@ -21,6 +21,8 @@ trap "kill $!" EXIT
 export TEST_RUNNER_SKKISH_TEST_PAGE="http://127.0.0.1:$port/"
 
 xcrun simctl bootstatus "$device" -b >/dev/null
+# 前の実行でキーボードをしまうと、物理キーボードがあるとみなされて出なくなるので、元に戻す。
+xcrun simctl spawn "$device" defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool false
 xcodebuild test-without-building -project Skkish.xcodeproj -scheme Skkish \
     -destination "platform=iOS Simulator,name=$device" \
     -derivedDataPath "${DERIVED_DATA:-build/DerivedData}" -resultBundlePath "$result" ${only[@]+"${only[@]}"}

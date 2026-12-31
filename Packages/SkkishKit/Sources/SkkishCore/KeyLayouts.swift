@@ -45,7 +45,8 @@ extension KeyLayout {
 
         keys.append(Key(backspaceKey, role: .backspace, x: 4, y: 0))
         keys.append(Key(spaceKey(context), role: .space, x: 4, y: 1))
-        keys.append(Key(enterKey, role: .enter, x: 4, y: 2, height: 2))
+        keys.append(Key(enterKey, role: .enter, x: 4, y: 2))
+        keys.append(Key(KeyOption("閉じる", .dismissKeyboard), role: .dismissKeyboard, x: 4, y: 3))
         return KeyLayout(form: .flick, columns: 5, rows: 4, keys: keys)
     }
 
