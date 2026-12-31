@@ -105,6 +105,20 @@ private final class Editor {
     }
 
     /// 大文字は、上フリックで変換を始める文字。
+    @Test func pressingTheStartKeyAgainCancelsIt() {
+        editor.kana("あ")
+        editor.send(.startConversion, .startConversion)
+        #expect(editor.engine.phase == .idle)
+        editor.kana("か")
+        #expect(editor.document == "あか")
+    }
+
+    /// ▽を押したあとに上フリックで打っても、取り消しにはならない。
+    @Test func flickedRomajiAfterTheStartKeyStillConverts() {
+        editor.send(.startConversion, .startConversionWithRomaji("k"), .romaji("a"))
+        #expect(editor.engine.phase == .composing(Reading(stem: "か")))
+    }
+
     @Test func cursorMovesTheSelectionButNotWhileTyping() {
         editor.send(.startConversion)
         editor.kana("かんじ")

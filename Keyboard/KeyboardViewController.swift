@@ -238,6 +238,7 @@ final class KeyboardViewController: UIInputViewController {
             if reading.kana.isEmpty {
                 titles.space = "空白"
                 hint = "▽ 変換する読みを入力"
+                titles.start = "取消"
             } else {
                 titles.start = "▽送り"
             }

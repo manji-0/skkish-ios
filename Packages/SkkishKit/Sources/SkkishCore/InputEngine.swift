@@ -153,7 +153,7 @@ public final class InputEngine {
             case .transformKana:
                 transform(contextBefore: contextBefore)
             case .startConversion:
-                startConversion()
+                if !cancelStart() { startConversion() }
             case .startConversionWithRomaji(let character):
                 startConversion()
                 enterRomaji(character)
@@ -309,6 +309,13 @@ public final class InputEngine {
             compose(reading.replacingLast(with: next))
             selectIfOkuriIsComplete()
         }
+    }
+
+    /// 変換を始めたが、読みをまだ何も打っていなければ取り消す。
+    private func cancelStart() -> Bool {
+        guard romaji.pending.isEmpty, case .composing(let reading) = phase, reading.kana.isEmpty else { return false }
+        setIdle()
+        return true
     }
 
     private func startConversion() {

@@ -105,6 +105,13 @@ final class KeyboardUITests: XCTestCase {
         tap("は", "小゛゜")
         expectText("かなば")
 
+        // 押し間違えたら、もう一度押して取り消せる。
+        tap("▽変換")
+        capture("skk-start")
+        tap("▽変換", "ま")
+        expectText("かなばま")
+        tap("⌫")
+
         tap("▽変換", "か")
         flick("わ", dy: -1)
         flick("さ", dx: -1)
