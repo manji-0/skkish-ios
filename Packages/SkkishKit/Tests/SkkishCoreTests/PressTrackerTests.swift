@@ -19,7 +19,7 @@ import Testing
     mutating func movementDecidesTheFlick(dx: Double, dy: Double, expected: String) {
         let start = center("た")
         #expect(tracker.began(1, at: start) == [])
-        tracker.moved(1, to: CGPoint(x: start.x + dx, y: start.y + dy))
+        #expect(tracker.moved(1, to: CGPoint(x: start.x + dx, y: start.y + dy)) == [])
         #expect(tracker.ended(1) == kana(expected))
     }
 
@@ -35,6 +35,28 @@ import Testing
         #expect(tracker.ended(2) == kana("か"))
         _ = tracker.began(3, at: center("⌫"))
         #expect(tracker.ended(3) == backspace)
+    }
+
+    @Test mutating func slidingTheSpaceKeyMovesTheCursor() {
+        let left = KeyCommand.input(.cursor(-1)), right = KeyCommand.input(.cursor(1))
+        let start = center("空白")
+        func point(_ dx: Double) -> CGPoint { CGPoint(x: start.x + dx, y: start.y + 3) }
+        _ = tracker.began(1, at: start)
+        #expect(tracker.moved(1, to: point(-17)) == [])
+        #expect(tracker.moved(1, to: point(-18)) == [left])
+        #expect(tracker.moved(1, to: point(-49)) == [left, left, left])
+        #expect(tracker.selection(for: 1)?.option.command == left)
+        // 戻した分だけ、逆に動く。
+        #expect(tracker.moved(1, to: point(-28)) == [right, right])
+        #expect(tracker.slideOffset(for: 1) == 1)
+        // 端で止めている間は、最後の向きに動き続ける。
+        #expect(tracker.repeated(1) == right)
+        // 離しても、次のキーを押しても、空白は入らない。
+        #expect(tracker.began(2, at: center("か")) == [])
+        #expect(tracker.ended(2) == kana("か"))
+        _ = tracker.began(3, at: start)
+        #expect(tracker.moved(3, to: CGPoint(x: start.x, y: start.y + 40)) == [])
+        #expect(tracker.ended(3) == .input(.space("　")))
     }
 
     /// 変換開始のキーを離す前に最初の文字を打っても、その文字から変換になる。

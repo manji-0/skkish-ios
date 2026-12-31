@@ -199,7 +199,7 @@ extension KeyLayout {
         let trailing: [Sized] = [
             (trailing, 1), (flick(backspaceKey, role: .backspace), 1.25), (flick(enterKey, role: .enter), 1.5),
         ]
-        let space: FlickKey = (spaceKey(context), cursorKey.flicks, .space)
+        let space: FlickKey = flick(spaceKey(context), role: .space)
         let spaceWidth = 10 - (leading + trailing).reduce(0) { $0 + $1.width }
         var x = 0.0
         for (key, width) in leading + [(space, spaceWidth)] + trailing {

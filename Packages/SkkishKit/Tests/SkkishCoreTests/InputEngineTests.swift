@@ -105,6 +105,19 @@ private final class Editor {
     }
 
     /// 大文字は、上フリックで変換を始める文字。
+    @Test func cursorMovesTheSelectionButNotWhileTyping() {
+        editor.send(.startConversion)
+        editor.kana("かんじ")
+        editor.send(.cursor(1))
+        #expect(editor.marked == "かんじ")
+        #expect(editor.engine.phase == .composing(Reading(stem: "かんじ")))
+        editor.send(.space("　"), .cursor(1))
+        #expect(editor.marked == "感じ")
+        editor.send(.cursor(-1))
+        #expect(editor.marked == "漢字")
+        #expect(editor.document.isEmpty)
+    }
+
     @Test(arguments: [
         ("Kanji", Reading(stem: "かんじ")), ("OkuRi", Reading(stem: "おく", okuri: "り")),
         ("ITta", Reading(stem: "い", okuri: "った")), ("ShinJi", Reading(stem: "しん", okuri: "じ")),

@@ -25,10 +25,38 @@ public struct PressTracker<ID: Hashable> {
         public let isFlick: Bool
     }
 
+    /// 空白キーを左右に滑らせて、カーソルを動かしている状態。
+    private struct Slide {
+        /// 1文字を動かす距離。
+        static var step: CGFloat { 10 }
+        let origin: CGFloat
+        var steps = 0
+        var offset: Int
+
+        init?(from start: CGPoint, to point: CGPoint) {
+            switch FlickDirection(from: start, to: point) {
+            case .left: offset = -1
+            case .right: offset = 1
+            case .up, .down, nil: return nil
+            }
+            // 滑らせ始めたと判定した時点で、ちょうど1文字動くようにする。
+            origin = start.x + CGFloat(offset) * (FlickDirection.threshold - Self.step)
+        }
+
+        /// 前回から動いた文字数。
+        mutating func move(to x: CGFloat) -> Int {
+            let next = Int((x - origin) / Self.step)
+            defer { steps = next }
+            if next != steps { offset = (next - steps).signum() }
+            return next - steps
+        }
+    }
+
     private struct Press {
         let key: Int
         let start: CGPoint
         var direction: FlickDirection?
+        var slide: Slide?
         /// 長押しで入力済みのキー。離しても、もう入力しない。
         var hasRepeated = false
     }
@@ -49,10 +77,20 @@ public struct PressTracker<ID: Hashable> {
         return commands
     }
 
-    public mutating func moved(_ id: ID, to point: CGPoint) {
-        guard let start = presses[id]?.start else { return }
-        presses[id]?.direction = FlickDirection(from: start, to: point)
+    /// 指を離すのを待たずに入力するものを返す。
+    public mutating func moved(_ id: ID, to point: CGPoint) -> [KeyCommand] {
+        guard var press = presses[id] else { return [] }
+        defer { presses[id] = press }
+        press.direction = FlickDirection(from: press.start, to: point)
+        guard keys[press.key].role == .space else { return [] }
+        if press.slide == nil { press.slide = Slide(from: press.start, to: point) }
+        guard let moved = press.slide?.move(to: point.x) else { return [] }
+        press.hasRepeated = true
+        return Array(repeating: .input(.cursor(moved.signum())), count: abs(moved))
     }
+
+    /// 滑らせてカーソルを動かしているなら、最後に動かした向き。左が-1、右が1。
+    public func slideOffset(for id: ID) -> Int? { presses[id]?.slide?.offset }
 
     public mutating func ended(_ id: ID) -> KeyCommand? {
         defer { presses[id] = nil }
@@ -70,6 +108,10 @@ public struct PressTracker<ID: Hashable> {
 
     public func selection(for id: ID) -> Selection? {
         guard let press = presses[id] else { return nil }
+        if let offset = press.slide?.offset {
+            let option = KeyOption(offset < 0 ? "◀" : "▶", .input(.cursor(offset)))
+            return Selection(key: press.key, option: option, isFlick: true)
+        }
         let flick = press.direction.flatMap { keys[press.key].flicks[$0] }
         return Selection(key: press.key, option: flick ?? keys[press.key].tap, isFlick: flick != nil)
     }

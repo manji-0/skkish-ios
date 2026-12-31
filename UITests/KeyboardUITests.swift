@@ -261,6 +261,29 @@ final class KeyboardUITests: XCTestCase {
         expectText("")
     }
 
+    func testSlidingTheSpaceKeyMovesTheCursor() {
+        choose("通常フリック", "変換開始から入力した文字だけ", "大西配列キーボード")
+        func slide(_ dx: CGFloat, hold: TimeInterval = 0) {
+            let start = key("空白").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(
+                forDuration: 0.02, thenDragTo: start.withOffset(CGVector(dx: dx, dy: 0)),
+                withVelocity: .default, thenHoldForDuration: hold
+            )
+        }
+        tap("か", "な", "た", "さ")
+        slide(-43)
+        tap("あ")
+        expectText("かあなたさ")
+        // 右端で止めている間は、末尾まで動き続ける。
+        slide(key("空白").frame.width / 2 - 5, hold: 1.5)
+        tap("や")
+        expectText("かあなたさや")
+        tap("ABC")
+        slide(-43)
+        tap("h", "空白")
+        expectText("かあなh たさや")
+    }
+
     func testKatakanaMode() {
         choose("通常フリック", "変換開始から入力した文字だけ")
         flick("ABC", dy: 1)

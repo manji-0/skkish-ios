@@ -4,6 +4,7 @@ import UIKit
 /// キーの配置と、タップ・フリック・長押しの判定。
 final class KeyPadView: UIView {
     private static let maximumFlickPadWidth: CGFloat = 520
+    private static let edgeWidth: CGFloat = 16
 
     var onCommand: ((KeyCommand) -> Void)?
     /// 長押しでキーボード一覧を出すために、実際の`UIButton`が要る。
@@ -112,8 +113,10 @@ final class KeyPadView: UIView {
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches {
-            tracker.moved(touch, to: touch.location(in: self))
+            let point = touch.location(in: self)
+            tracker.moved(touch, to: point).forEach { onCommand?($0) }
             showSelection(for: touch)
+            repeatSlideAtEdge(touch, x: point.x)
         }
     }
 
@@ -151,14 +154,29 @@ final class KeyPadView: UIView {
         case .input(.cursor): isBackspace = false
         default: return
         }
+        startRepeating(touch, after: 450, accelerates: isBackspace)
+    }
+
+    /// 空白キーは画面の端に近いこともあるので、端まで滑らせて止めている間はカーソルを動かし続ける。
+    private func repeatSlideAtEdge(_ touch: UITouch, x: CGFloat) {
+        guard let offset = tracker.slideOffset(for: touch) else { return }
+        let isAtEdge = offset < 0 ? x < Self.edgeWidth : x > bounds.width - Self.edgeWidth
+        if !isAtEdge {
+            stopRepeating()
+        } else if repeating == nil {
+            startRepeating(touch, after: 250, accelerates: false)
+        }
+    }
+
+    private func startRepeating(_ touch: UITouch, after delay: Int, accelerates: Bool) {
         repeating = (touch, Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(450))
+            try? await Task.sleep(for: .milliseconds(delay))
             var count = 0
             while !Task.isCancelled {
                 self?.repeatInput(of: touch)
                 count += 1
                 // 長い文をすぐ消せるように、押し続けるほど速くする。カーソルは行き過ぎないように一定にする。
-                let interval = isBackspace && count > 30 ? 25 : isBackspace && count > 10 ? 45 : 80
+                let interval = accelerates && count > 30 ? 25 : accelerates && count > 10 ? 45 : 80
                 try? await Task.sleep(for: .milliseconds(interval))
             }
         })
