@@ -23,7 +23,7 @@ extension TutorialLesson {
     /// 設定に合う課題。日本語モードで始まり、日本語モードで終わる。
     public static func lessons(for settings: KeyboardSettings) -> [TutorialLesson] {
         let keys = StrokeFinder(settings: settings)
-        let isRomaji = settings.japaneseLayout == .onishiRomaji
+        let isRomaji = settings.japaneseLayout != .kanaFlick
         let isSKK = settings.mode == .skk
         /// 通常変換では、ひらがなのままでも確定の操作がいる。
         let confirm = isSKK ? [] : [keys.enter]
@@ -85,7 +85,7 @@ extension TutorialLesson {
                 title: "英字と数字を打つ", instruction: "左側のキーでモードを切り替えます。英字と数字は、いつもそのまま確定します。",
                 strokes: keys.japanese("ABC") + keys.alphabet("h", "i", "123") + keys.number("1", "あいう")
                     + (isRomaji ? keys.japanese("k", "a") : keys.japanese("か")) + confirm,
-                tip: settings.alphabetLayout == .onishi
+                tip: settings.alphabetLayout != .konishi
                     ? "大文字は、英字モードで文字を上にフリックします。" : "大文字は、英字モードで「⇧」を押してから打ちます。",
                 initialText: "", goal: "hi1か"
             ),

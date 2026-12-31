@@ -391,6 +391,21 @@ final class KeyboardUITests: XCTestCase {
         expectText("か本です。変わ")
     }
 
+    func testQwertyTypesRomajiAndAlphabet() {
+        choose("QWERTY配列キーボード（ローマ字入力）", "変換開始から入力した文字だけ", "QWERTY配列キーボード")
+        flick("h", dy: -1)
+        tap("o", "n")
+        XCTAssertTrue(candidate("本").waitForExistence(timeout: 10))
+        capture("qwerty-romaji")
+        candidate("本").tap()
+        tap("d", "a", "ー", "。", "ABC")
+        flick("q", dy: -1)
+        tap("w", "-", ".")
+        flick("p", dy: 1)
+        capture("qwerty")
+        expectText("本だー。Qw-.0")
+    }
+
     func testRegistersAWordInPlace() {
         choose("通常フリック", "変換開始から入力した文字だけ", "大西配列キーボード", "ダイアラ")
         tap("▽変換", "な")

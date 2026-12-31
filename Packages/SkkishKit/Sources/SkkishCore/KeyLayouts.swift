@@ -4,11 +4,13 @@ extension KeyLayout {
         case .japanese:
             switch context.settings.japaneseLayout {
             case .kanaFlick: self = .flickPad(Self.kanaKeys(isKatakana: context.isKatakana), context)
-            case .onishiRomaji: self = .pc(Self.onishiRomajiRows(startsConversion: context.startsConversion), trailing: Self.cursorKey, context)
+            case .onishiRomaji: self = .romaji(Self.onishiLetters, context)
+            case .qwertyRomaji: self = .romaji(Self.qwertyLetters, context)
             }
         case .alphabet:
             switch context.settings.alphabetLayout {
-            case .onishi: self = .pc(Self.onishiRows, trailing: Self.slashKey, context)
+            case .onishi: self = .pc(Self.alphabetRows(Self.onishiLetters), trailing: Self.slashKey, context)
+            case .qwerty: self = .pc(Self.alphabetRows(Self.qwertyLetters), trailing: Self.slashKey, context)
             case .konishi: self = .flickPad(Self.konishiKeys(isShifted: context.isShifted), context)
             }
         case .number:
@@ -124,14 +126,18 @@ extension KeyLayout {
     // MARK: - PCキーボードレイアウト
 
     /// 大西配列（大西拓磨氏考案）。 https://o24.works/layout/
+    private static let onishiLetters = ["qlu,.fwryp", "eiao-ktnsh", "zxcv;gdmjb"]
+    /// 大西配列と同じ文字を、QWERTY配列の順に並べたもの。「-」はローマ字入力の長音に使うので、打ちやすい中段に置く。
+    private static let qwertyLetters = ["qwertyuiop", "asdfghjkl-", "zxcvbnm,.;"]
+
+    /// 英字の3段。
     ///
     /// 下フリックは数字と記号、上フリックは大文字と記号。大文字を上フリックで打つので、シフトキーはない。
-    /// 割り当ては作者のazooKey用定義 https://o24.works/layout/azookey_en.json に従い、
+    /// 割り当ては大西配列の作者のazooKey用定義 https://o24.works/layout/azookey_en.json に従い、
     /// そこにない「`」「%」「~」「{」「}」だけを空いている場所に足した。
-    private static let onishiRows: [[FlickKey]] = {
+    private static func alphabetRows(_ letters: [String]) -> [[FlickKey]] {
         let up: [Character: String] = [",": "`", ".": "°", "-": "^", ";": "|"]
-        let rows = [("qlu,.fwryp", "1234567890"), ("eiao-ktnsh", "'\"()_+!?#@"), ("zxcv;gdmjb", "<>[]\\*=:&$")]
-        return rows.map { row, down in
+        return zip(letters, ["1234567890", "'\"()_+!?#@", "<>[]\\*=:&$"]).map { row, down in
             zip(row, down).map { character, down in
                 flick(
                     .text(String(character)), left: character == "c" ? .text("{") : nil,
@@ -140,32 +146,32 @@ extension KeyLayout {
                 )
             }
         }
-    }()
+    }
     private static let slashKey = flick(.text("/"), up: .text("%"), down: .text("~"))
 
-    /// 大西配列によるローマ字入力。割り当ては作者の定義 https://o24.works/layout/azookey_ja.json に従う。
+    /// ローマ字入力の3段。割り当ては大西配列の作者の定義 https://o24.works/layout/azookey_ja.json に従う。
     ///
     /// SKKモードでは、上フリックを大文字の代わりに、その文字からの変換と送り仮名の開始に使う。
-    private static func onishiRomajiRows(startsConversion: Bool) -> [[FlickKey]] {
+    private static func romaji(_ letters: [String], _ context: LayoutContext) -> KeyLayout {
         let symbols: [Character: (tap: KeyOption, up: String)] = [
             ",": (.text("、"), "……"), ".": (.text("。"), "°"),
             "-": (KeyOption("ー", .input(.kana("ー"))), "＾"), ";": (.text("・"), "｜"),
         ]
-        let rows = [("qlu,.fwryp", "1234567890"), ("eiao-ktnsh", "'\"（）＿＋！？#@"), ("zxcv;gdmjb", "＜＞「」＼＊＝：＆¥")]
-        return rows.map { row, down in
+        let rows = zip(letters, ["1234567890", "'\"（）＿＋！？#@", "＜＞「」＼＊＝：＆¥"]).map { row, down in
             zip(row, down).map { character, down in
                 if let symbol = symbols[character] {
                     return flick(symbol.tap, up: .text(symbol.up), down: .text(String(down)))
                 }
                 return flick(
                     KeyOption(String(character), .input(.romaji(character))),
-                    up: startsConversion
+                    up: context.startsConversion
                         ? KeyOption("▽\(character)", .input(.startConversionWithRomaji(character)))
                         : .text(character.uppercased()),
                     down: .text(String(down))
                 )
             }
         }
+        return .pc(rows, trailing: cursorKey, context)
     }
 
     /// 数字と記号のキーボード。ASCIIの記号はすべて、上下のフリックまで含めればこの面で打てる。

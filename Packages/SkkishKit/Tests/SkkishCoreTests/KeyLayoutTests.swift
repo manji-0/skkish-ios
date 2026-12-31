@@ -122,6 +122,26 @@ import Testing
         #expect(rows == ["qlu,.fwryp", "eiao-ktnsh", "zxcv;gdmjb"])
     }
 
+    @Test func qwertyDiffersFromOnishiOnlyInTheArrangement() {
+        func layout(_ settings: KeyboardSettings, _ face: Face) -> KeyLayout {
+            KeyLayout(LayoutContext(settings: settings, face: face))
+        }
+        func rows(_ layout: KeyLayout) -> [String] {
+            (0..<3).map { y in
+                layout.keys.filter { $0.y == Double(y) }.sorted { $0.x < $1.x }.map(\.tap.label).joined()
+            }
+        }
+        func labels(_ layout: KeyLayout) -> [String] { options(layout).map(\.label).sorted() }
+        let alphabet = layout(.init(alphabetLayout: .qwerty), .alphabet)
+        #expect(rows(alphabet) == ["qwertyuiop", "asdfghjkl-", "zxcvbnm,.;"])
+        #expect(labels(alphabet) == labels(layout(.init(), .alphabet)))
+        for mode in ConversionMode.allCases {
+            let romaji = layout(.init(mode: mode, japaneseLayout: .qwertyRomaji), .japanese)
+            #expect(rows(romaji) == ["qwertyuiop", "asdfghjklー", "zxcvbnm、。・"])
+            #expect(labels(romaji) == labels(layout(.init(mode: mode, japaneseLayout: .onishiRomaji), .japanese)))
+        }
+    }
+
     @Test(arguments: [Face.alphabet, .number])
     func keyboardsTypeAllASCIISymbolsWithoutSwitchingFaces(face: Face) {
         for flag in [false, true] {

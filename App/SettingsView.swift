@@ -25,6 +25,7 @@ struct SettingsView: View {
                     Picker("日本語モード", selection: $settings.japaneseLayout) {
                         Text("通常フリック").tag(JapaneseLayout.kanaFlick)
                         Text("大西配列キーボード（ローマ字入力）").tag(JapaneseLayout.onishiRomaji)
+                        Text("QWERTY配列キーボード（ローマ字入力）").tag(JapaneseLayout.qwertyRomaji)
                     }
                     .labelsHidden()
                 } header: {
@@ -46,6 +47,7 @@ struct SettingsView: View {
                 Section {
                     Picker("英字モード", selection: $settings.alphabetLayout) {
                         Text("大西配列キーボード").tag(AlphabetLayout.onishi)
+                        Text("QWERTY配列キーボード").tag(AlphabetLayout.qwerty)
                         Text("小西配列フリック").tag(AlphabetLayout.konishi)
                     }
                     .labelsHidden()

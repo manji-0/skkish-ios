@@ -11,11 +11,15 @@ public enum JapaneseLayout: String, CaseIterable, Sendable {
     case kanaFlick
     /// 大西配列（PCキーボードレイアウト）でローマ字かな入力をする。
     case onishiRomaji
+    /// QWERTY配列でローマ字かな入力をする。
+    case qwertyRomaji
 }
 
 public enum AlphabetLayout: String, CaseIterable, Sendable {
     /// 大西配列（PCキーボードレイアウト）
     case onishi
+    /// QWERTY配列（PCキーボードレイアウト）
+    case qwerty
     /// 小西配列（フリック）
     case konishi
 }
